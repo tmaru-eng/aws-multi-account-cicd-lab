@@ -3,6 +3,7 @@
   "dev": "222222222222",
   "staging": "333333333333",
   "prod": "444444444444",
+  "artifact_encryption": "aws-managed",
   "region": "ap-northeast-1",
   "connection": "arn:aws:codeconnections:ap-northeast-1:111111111111:connection/00000000-0000-0000-0000-000000000000",
   "repositories": {"infra": "example/infra", "app": "example/app"}

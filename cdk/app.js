@@ -4,6 +4,10 @@ const { CfnPipeline } = require('aws-cdk-lib/aws-codepipeline');
 const path = require('node:path');
 const config = require(path.resolve(process.argv[2]));
 const { region, tools, connection, repositories, dev, staging, prod } = config;
+const artifactEncryption = config.artifact_encryption ?? 'aws-managed';
+if (!['aws-managed', 'customer-managed'].includes(artifactEncryption))
+  throw new Error('Invalid artifact_encryption');
+const customerManaged = artifactEncryption === 'customer-managed';
 const accounts = { dev, staging, prod };
 const ids = [tools, ...Object.values(accounts)];
 if (new Set(ids).size !== 4 || ids.some(id => !/^\d{12}$/.test(id)))
@@ -29,9 +33,8 @@ for (const kind of ['infra', 'app']) {
 function delivery(kind, repository) {
   const base = stack('Delivery-' + kind + '-Tools', tools);
   const resources = include(base, 'tools', {
-    ConnectionArn: connection, DevAccount: dev, StagingAccount: staging, ProdAccount: prod
+    ConnectionArn: connection, ArtifactEncryption: artifactEncryption, DevAccount: dev, StagingAccount: staging, ProdAccount: prod
   });
-  const keyArn = resources.getResource('Key').attrArn;
   const pipeline = stack('Delivery-' + kind + '-Pipeline', tools);
   pipeline.addStackDependency(base);
   function action(name, category, provider, configuration, props) {
@@ -59,12 +62,17 @@ function delivery(kind, repository) {
     const actions = [];
     if (env === 'prod') actions.push(action('Approve', 'Approval', 'Manual',
       { CustomData: 'Verify staging for #{Git.CommitId} before approving production.' }));
-    actions.push(action('Publish', 'Deploy', 'CloudFormation',
+    const publishOrder = actions.length + 1;
+    actions.push(customerManaged ? action('Publish', 'Deploy', 'CloudFormation',
       { ActionMode: 'CREATE_UPDATE', StackName: `delivery-${kind}`,
         TemplatePath: 'Release::release.json',
         RoleArn: `arn:aws:iam::${account}:role/delivery-${kind}-cfn-${region}` },
       { roleArn: `arn:aws:iam::${account}:role/delivery-${kind}-${env}-${region}`,
-        inputArtifacts: [{ name: 'Release' }], runOrder: actions.length + 1 }));
+        inputArtifacts: [{ name: 'Release' }], runOrder: publishOrder })
+      : action('Publish', 'Build', 'CodeBuild',
+        { ProjectName: `delivery-${kind}-publish`,
+          EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }]) },
+        { inputArtifacts: [{ name: 'Release' }], runOrder: publishOrder }));
     if (env !== 'prod') {
       actions.push(action('Verify', 'Test', 'CodeBuild', {
         ProjectName: `delivery-${kind}-check`,
@@ -77,7 +85,7 @@ function delivery(kind, repository) {
     name: `delivery-${kind}`, pipelineType: 'V2', executionMode: 'QUEUED', stages,
     roleArn: resources.getResource('PipelineRole').attrArn,
     artifactStore: { type: 'S3', location: resources.getResource('Artifacts').ref,
-      encryptionKey: { type: 'KMS', id: keyArn } }
+      ...(customerManaged && { encryptionKey: { type: 'KMS', id: resources.getResource('Key').attrArn } }) }
   });
 }
 app.synth();

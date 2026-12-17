@@ -1,6 +1,6 @@
 # GitHub と AWS CodePipeline による3環境へのリリース設計書
 
-検討用 ／ 対象は1サービス、1リージョン。AWSへの適用前。
+対象は1サービス、1リージョン。[AWSでの実機検証結果](README.md#awsでの実機検証)
 
 [pushから各環境へのデプロイとIAMロールを図で追う](DEPLOYMENT.md)
 
@@ -20,18 +20,18 @@
 
 ## 2. 採用案の全体像
 
-![4アカウントへの配布経路とKMSの選択肢](architecture.svg)
+[4アカウントへの配布経路とKMSの選択肢（AWSアイコン、編集用draw.io）](architecture.drawio)
 
 ### 名前の付け方
 
-検証用の4アカウントは Root → Sandbox OU にまとめる。管理アカウントはこの4つに含めない。AWSの表示名とTerraformのローカルプロファイル名は別の設定。プロファイルの接続先はデプロイ前に確認する。
+検証用の4アカウントは Root → Lab OU にまとめる。管理アカウントはこの4つに含めない。AWSの表示名とTerraformのローカルプロファイル名は別の設定。プロファイルの接続先はデプロイ前に確認する。
 
 | AWS表示名の例 | Terraformのプロファイル名 | 用途 |
 |---|---|---|
-| demo-tools | delivery-tools | パイプライン・ビルド・テスト・成果物 |
-| demo-dev | delivery-dev | 開発用の自動更新 |
-| demo-staging | delivery-staging | 本番前の検証 |
-| demo-prod | delivery-prod | 手動承認後の更新を試す本番相当の環境 |
+| lab-tools | delivery-tools | パイプライン・ビルド・テスト・成果物 |
+| lab-dev | delivery-dev | 開発用の自動更新 |
+| lab-staging | delivery-staging | 本番前の検証 |
+| lab-prod | delivery-prod | 手動承認後の更新を試す本番相当の環境 |
 
 ### KMSの選択肢
 
@@ -39,13 +39,13 @@
 
 | 案 | 成果物を読む主体 | キーの基本料金の目安 | 実装状況 |
 |---|---|---|---|
-| A　標準のクロスアカウントアクション | 各環境のアクションロール | 2本で月約2米ドル | 現行の3方式。短期の実機検証に推奨 |
-| B　配布処理をToolsで実行 | Toolsの配布専用CodeBuild | AWS管理キーの保管料なし | 別案。追加の実行料金とスクリプト保守が必要 |
+| A　標準のクロスアカウントアクション | 各環境のアクションロール | 2本で月約2米ドル | `customer-managed`。3方式共通 |
+| B　配布処理をToolsで実行 | Toolsの配布専用CodeBuild | AWS管理キーの保管料なし | `aws-managed`（検証用の既定値）。3方式共通 |
 | ローカル | 手元のPython | AWS利用料ゼロ | 実装済み。実際のIAMと疎通は対象外 |
 
-**Aのままなら** [AWSのクロスアカウント手順](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)に従い、Toolsでカスタマー管理キーを使う。既存の2本は基盤とアプリを分離する設計判断。単にEncryptionKeyを消すだけではクロスアカウントの復号は成立しない。短期間だけなら、月額を30日で割った概算で2本・24時間の基本料は約0.07米ドル。他サービスの料金は別。
+**customer-managed** では [AWSのクロスアカウント手順](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)に従い、Toolsでカスタマー管理キーを使う。既存の2本は基盤とアプリを分離する設計判断。単にEncryptionKeyを消すだけではクロスアカウントの復号は成立しない。短期間だけなら、月額を30日で割った概算で2本・24時間の基本料は約0.07米ドル。他サービスの料金は別。
 
-**Bに変えるなら** [CodePipelineの標準暗号化](https://docs.aws.amazon.com/codepipeline/latest/userguide/S3-artifact-encryption.html)でAWS管理キーの `aws/s3` を使う。KMSの利用は続く。ToolsでReleaseを読み込んでから、専用の配布処理が環境ごとのロールを引き受けてCloudFormationの[TemplateBody](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_CreateStack.html)を渡す。本文は51,200バイトまで。現在のインラインLambdaのような小さな例向け。変更なし・更新失敗・完了待ちの実装も必要。テスト用と配布用の権限は分離し、Prod用の配布処理は必ず承認後に開始する。
+**aws-managed** では [CodePipelineの標準暗号化](https://docs.aws.amazon.com/codepipeline/latest/userguide/S3-artifact-encryption.html)でAWS管理キーの `aws/s3` を使う。KMSの利用は続く。ToolsでReleaseを読み込んでから、専用の配布処理が環境ごとのロールを引き受けてCloudFormationの[TemplateBody](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_CreateStack.html)を渡す。本文は51,200バイトまで。現在のインラインLambdaのような小さな例向け。同一テンプレートの再配布は成功扱いとし、更新失敗はパイプラインに伝える。CloudFormationの完了を待って次へ進む。テスト用と配布用の権限は分離し、Prod用の配布処理は必ず承認後に開始する。
 
 **KMSを一切使いたくない場合**は、今回のローカルテストが最も簡単。AWSで同じCodePipelineの成果物経路を保ちつつKMSを完全に外す案は採用していない。[KMS料金](https://aws.amazon.com/kms/pricing/)ではAWS管理キーの保管料とAPIリクエスト料金を区別する。
 
@@ -79,9 +79,13 @@ flowchart TB
   AP -->|却下・期限切れ| X
 ```
 
-矢印は処理の順序を表す。承認を含むCodePipelineの制御はToolsで行う。各環境に置くのはデプロイ用ロールとワークロード。図の左右は独立した実行で、初回の依存関係は自動制御していない。
+矢印は処理の順序を表す。承認を含むCodePipelineの制御はToolsで行う。各環境に置くのはデプロイ用ロールとワークロード。図の左右は独立した実行。Terraformの初回適用は `enable_app_pipeline=false` で基盤を先に配布し、本番で基盤が完了したあとに `true` でアプリ用を作る。
 
 ### アカウントの境界
+
+Tools・Dev・Staging・Prodは個別のAWSアカウント。Lab OUは4アカウントを束ね、組織のポリシーを管理する単位。権限とワークロードの分離は各アカウントで行う。パイプラインが引き受けるロールは配布先と処理に応じた専用ロールで、コンソールに入る人のIAM Identity Centerの割り当ては別に管理する。
+
+基盤とアプリの各パイプラインは、自分のGitHubリポジトリのmainから作った成果物をDev、Staging、Prodへ順に昇格させる。環境差はAWSアカウントと設定値で表現する。本番への昇格は手動承認を条件とする。
 
 | アカウント | 配置するもの | 分ける理由 |
 |---|---|---|
@@ -118,9 +122,11 @@ flowchart TB
 | 5 Prod・順序1 | 人がコミットIDと検証結果を確認 | 承認される |
 | 6 Prod・順序2 | 承認された実行のReleaseを適用 | 本番スタックの更新が成功する |
 
-ビルド用とテスト用のCodeBuildを分離し、どちらにも本番へのロール引受権限を付けない。配布はCodePipelineのCloudFormationアクションが担当する。今回のLambdaは依存ライブラリなしの小さい例。依存が増えたらZIPのバージョンかコンテナのダイジェストを固定して配布する。
+ビルド用とテスト用のCodeBuildを分離し、どちらにも本番へのロール引受権限を付けない。配布は `aws-managed` では専用CodeBuild、`customer-managed` ではCodePipelineのCloudFormationアクションが担当する。今回のLambdaは依存ライブラリなしの小さい例。依存が増えたらZIPのバージョンかコンテナのダイジェストを固定して配布する。
 
 ### テストの実行場所と停止条件
+
+本番承認の前にDevとStagingでデプロイ後の疎通テストを実行する。Lambdaの同期呼び出しと基盤出力の確認が対象。公開APIやDBを含む構成に拡張した場合は、StagingのVerifyで実際の利用経路から結合テストやシステムテストを実行できる。
 
 | 順序 | 実行元 | 対象と合格条件 | 失敗した場合 |
 |---|---|---|---|
@@ -139,7 +145,7 @@ flowchart TB
 
 実機に進む場合は、まず1回の変更を流し、不要なpushを避ける。単体テストは既存のビルドに含め、追加の小型CodeBuild実行は1系統の正常な実行につきDev・Stagingの計2回、タイムアウトは各5分。常駐テストサーバーやNAT Gatewayは設けない。
 
-現構成の[カスタマーマネージドKMSキー](https://aws.amazon.com/kms/pricing/)は2本で通常の基本料金が計約2米ドル/月（時間按分、リクエスト・ローテーション分は別）。[CodePipeline V2](https://aws.amazon.com/codepipeline/pricing/)は対象アクション実行分あたり0.002米ドル。[CodeBuild](https://aws.amazon.com/codebuild/pricing/)の実行、S3、ログ、Lambda等の料金も確認する。無料枠は前提にしない。Toolsスタックの削除時に専用Lambdaが成果物バケットの全バージョンと削除マーカーを削除し、CloudFormationが空バケットと専用ログを削除する。KMSキーは7日の削除待ちに入る。必要な成果物は事前に退避する。
+`customer-managed` で使う[カスタマーマネージドKMSキー](https://aws.amazon.com/kms/pricing/)は2本で通常の基本料金が計約2米ドル/月（時間按分、リクエスト・ローテーション分は別）。[CodePipeline V2](https://aws.amazon.com/codepipeline/pricing/)は対象アクション実行分あたり0.002米ドル。[CodeBuild](https://aws.amazon.com/codebuild/pricing/)の実行、S3、ログ、Lambda等の料金も確認する。無料枠は前提にしない。Toolsスタックの削除時に専用Lambdaが成果物バケットの全バージョンと削除マーカーを削除し、CloudFormationが空バケットと専用ログを削除する。作成したCMKは7日の削除待ちに入る。必要な成果物は事前に退避する。
 
 ### 承認待ちの扱い
 
@@ -149,12 +155,12 @@ V2の[QUEUED](https://docs.aws.amazon.com/codepipeline/latest/userguide/concepts
 
 ## 5. 権限と初回の順序
 
-Toolsのパイプラインロール → 各環境のアクションロール → CloudFormation実行ロール。アクションロールは成果物の読取・KMS復号と対象スタックの操作、指定ロールの受け渡しを行う。実行ロールは基盤用ならログ、アプリ用ならLambdaと指定の実行ロールに限定する。Lambda実行ロールはログ出力用。基盤用とアプリ用でS3・KMS・ロールを分ける。[クロスアカウント構成](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)と[CloudFormationアクション仕様](https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CloudFormation.html)を参照。
+`aws-managed` ではToolsの配布専用CodeBuildロールが成果物を読み、対象環境の配布ロールを引き受ける。`customer-managed` ではToolsのパイプラインロールが対象環境のアクションロールを引き受け、そのロールが成果物の読取とKMS復号も行う。どちらのモードでも、CloudFormationは対象環境の実行ロールでリソースを更新する。実行ロールは基盤用ならログ、アプリ用ならLambdaと指定の実行ロールに限定する。Lambda実行ロールはログ出力用。基盤用とアプリ用でS3とロールを分ける。`customer-managed` ではKMSキーも系統ごとに作る。[クロスアカウント構成](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)と[CloudFormationアクション仕様](https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CloudFormation.html)を参照。
 
 1. 4アカウント、同一リージョン、GitHub接続済みのCodeConnections、承認者を準備する。実際の設定値はリポジトリに置かない。
-2. 配布基盤を準備する。作成時にパイプラインが走り得るため、初回はアプリrepoのmainをまだ用意しないか、基盤側だけを先に構築する。
+2. 基盤パイプラインを先に作る。パイプライン作成時に初回実行が起こり得るため、アプリパイプラインは3環境の基盤が整ってから作る。Terraformの初回適用では `enable_app_pipeline=false` を指定する。
 3. 基盤をDev → Staging → 承認 → Prodまで通し、各環境で DeliveryLogGroup のExportを確認する。
-4. アプリを通す。先行してExport不足で失敗した場合は基盤完成後に再実行する。以降、通常の関数変更はアプリだけで完結する。
+4. アプリパイプラインを作り、アプリを通す。Terraformでは `enable_app_pipeline=true` で有効化する。先行してExport不足で失敗し `ROLLBACK_COMPLETE` が残っている場合は、検証用アプリの失敗スタックを確認して削除し、基盤完成後に再実行する。以降、通常の関数変更はアプリだけで完結する。
 5. ロググループ名を変えるなら新しいExport追加 → アプリの参照切替 → 古いExport削除の順。使用中のExportは直接変更しない。
 
 ## 6. 本番採用前の確認
@@ -162,4 +168,4 @@ Toolsのパイプラインロール → 各環境のアクションロール →
 - これは見本。承認の対象は2本のパイプラインからの更新。管理者による直接更新や配布基盤の変更まで防ぐには、IAM・SCP・監査ログと緊急時の手順を別途設計する。
 - サンプルの応答確認を業務シナリオに拡張し、コミットID別の証跡と承認通知を残す。基盤変更ではChange Setの差分を承認前に見せる。
 - 更新失敗時はCloudFormationイベントとロールバック状態を確認。動作不良時は既知の正常版へ戻すPRを作り、再度承認を通す。即時切り戻しが必要ならLambdaのバージョンとエイリアスを導入する。
-- 実機では接続、S3・KMS、AssumeRole、PassRole、却下時に本番が不変であること、後続実行との順序を検証する。検証専用の自動削除設定を本番へ転用する前に、証跡・成果物・鍵の保管要件を決める。
+- 本番採用前に、採用する暗号化モードでの権限、却下時の本番の状態、後続実行との順序を検証する。検証専用の自動削除設定を本番へ転用する前に、証跡・成果物・鍵の保管要件を決める。

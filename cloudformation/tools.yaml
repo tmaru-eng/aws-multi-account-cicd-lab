@@ -12,8 +12,16 @@ Parameters:
   ProdAccount:
     Type: String
     AllowedPattern: '[0-9]{12}'
+  ArtifactEncryption:
+    Type: String
+    Default: aws-managed
+    AllowedValues: [aws-managed, customer-managed]
+Conditions:
+  CustomerManaged: !Equals [!Ref ArtifactEncryption, customer-managed]
+  ManagedDeploy: !Not [!Condition CustomerManaged]
 Resources:
   Key:
+    Condition: CustomerManaged
     Type: AWS::KMS::Key
     DeletionPolicy: Delete
     UpdateReplacePolicy: Delete
@@ -52,7 +60,7 @@ Resources:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
               SSEAlgorithm: aws:kms
-              KMSMasterKeyID: !GetAtt Key.Arn
+              KMSMasterKeyID: !If [CustomerManaged, !GetAtt Key.Arn, !Ref AWS::NoValue]
       VersioningConfiguration: {Status: Enabled}
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
@@ -60,6 +68,7 @@ Resources:
         IgnorePublicAcls: true
         RestrictPublicBuckets: true
   Readers:
+    Condition: CustomerManaged
     Type: AWS::S3::BucketPolicy
     Properties:
       Bucket: !Ref Artifacts
@@ -101,14 +110,22 @@ Resources:
                 Resource: !GetAtt Artifacts.Arn
               - Effect: Allow
                 Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:DescribeKey]
-                Resource: !GetAtt Key.Arn
+                Resource: !If
+                  - CustomerManaged
+                  - !GetAtt Key.Arn
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition: !If
+                  - CustomerManaged
+                  - !Ref AWS::NoValue
+                  - StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
   Build:
     Type: AWS::CodeBuild::Project
     DependsOn: BuildLogs
     Properties:
       Name: !Sub 'delivery-${Kind}-build'
       ServiceRole: !GetAtt BuildRole.Arn
-      EncryptionKey: !GetAtt Key.Arn
+      EncryptionKey: !If [CustomerManaged, !GetAtt Key.Arn, !Ref AWS::NoValue]
       Artifacts: {Type: CODEPIPELINE}
       Environment:
         EnvironmentVariables:
@@ -153,18 +170,24 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Effect: Allow
-                Action: sts:AssumeRole
-                Resource:
-                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
-                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
-                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+              - !If
+                - CustomerManaged
+                - Effect: Allow
+                  Action: sts:AssumeRole
+                  Resource:
+                    - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                    - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                    - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+                - !Ref AWS::NoValue
               - Effect: Allow
                 Action: [codeconnections:UseConnection, codestar-connections:UseConnection]
                 Resource: !Ref ConnectionArn
               - Effect: Allow
                 Action: [codebuild:StartBuild, codebuild:BatchGetBuilds]
-                Resource: [!GetAtt Build.Arn, !GetAtt Check.Arn]
+                Resource:
+                  - !GetAtt Build.Arn
+                  - !GetAtt Check.Arn
+                  - !If [ManagedDeploy, !GetAtt Publish.Arn, !Ref AWS::NoValue]
               - Effect: Allow
                 Action: [s3:GetBucketLocation, s3:GetBucketVersioning, s3:GetBucketAcl]
                 Resource: !GetAtt Artifacts.Arn
@@ -173,7 +196,15 @@ Resources:
                 Resource: !Sub '${Artifacts.Arn}/*'
               - Effect: Allow
                 Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:DescribeKey, kms:ReEncrypt*]
-                Resource: !GetAtt Key.Arn
+                Resource: !If
+                  - CustomerManaged
+                  - !GetAtt Key.Arn
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition: !If
+                  - CustomerManaged
+                  - !Ref AWS::NoValue
+                  - StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
   CheckRole:
     Type: AWS::IAM::Role
     Properties:
@@ -208,7 +239,15 @@ Resources:
                 Resource: !GetAtt Artifacts.Arn
               - Effect: Allow
                 Action: [kms:Decrypt, kms:DescribeKey]
-                Resource: !GetAtt Key.Arn
+                Resource: !If
+                  - CustomerManaged
+                  - !GetAtt Key.Arn
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition: !If
+                  - CustomerManaged
+                  - !Ref AWS::NoValue
+                  - StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
   Check:
     Type: AWS::CodeBuild::Project
     DependsOn: CheckLogs
@@ -271,6 +310,131 @@ Resources:
                   if __name__ == '__main__':
                       check(os.environ['KIND'], os.environ['STAGE'], aws)
                   CHECK
+  PublishLogs:
+    Condition: ManagedDeploy
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/delivery-${Kind}-publish'
+      RetentionInDays: 7
+  PublishRole:
+    Condition: ManagedDeploy
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-publish-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/delivery-${Kind}-publish'
+      Policies:
+        - PolicyName: Publish
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt PublishLogs.Arn
+  Publish:
+    Condition: ManagedDeploy
+    Type: AWS::CodeBuild::Project
+    DependsOn: PublishLogs
+    Properties:
+      Name: !Sub 'delivery-${Kind}-publish'
+      ServiceRole: !GetAtt PublishRole.Arn
+      TimeoutInMinutes: 15
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        EnvironmentVariables:
+          - {Name: KIND, Value: !Ref Kind}
+          - {Name: DEV_ACCOUNT, Value: !Ref DevAccount}
+          - {Name: STAGING_ACCOUNT, Value: !Ref StagingAccount}
+          - {Name: PROD_ACCOUNT, Value: !Ref ProdAccount}
+          - Name: PARTITION
+            Value: !Ref AWS::Partition
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  python3 -I - <<'PUBLISH'
+                  import os
+                  from pathlib import Path
+
+                  import boto3
+                  from botocore.exceptions import ClientError
+
+                  def validate(message, operation):
+                      return (message['Error']['Code'] == 'ValidationError'
+                              and operation in message['Error']['Message'])
+
+                  def publish(cfn, stack, template, execution_role):
+                      args = dict(StackName=stack, TemplateBody=template, RoleARN=execution_role)
+                      try:
+                          cfn.describe_stacks(StackName=stack)
+                      except ClientError as error:
+                          if not validate(error.response, 'does not exist'):
+                              raise
+                          result = cfn.create_stack(**args)
+                          waiter = 'stack_create_complete'
+                      else:
+                          try:
+                              result = cfn.update_stack(**args)
+                          except ClientError as error:
+                              if validate(error.response, 'No updates are to be performed'):
+                                  print('Stack already up to date')
+                                  return
+                              raise
+                          waiter = 'stack_update_complete'
+                      cfn.get_waiter(waiter).wait(StackName=result['StackId'])
+
+                  if __name__ == '__main__':
+                      stage, kind = os.environ['STAGE'], os.environ['KIND']
+                      if stage not in ('dev', 'staging', 'prod') or kind not in ('infra', 'app'):
+                          raise ValueError('Invalid deployment target')
+                      template = Path('release.json').read_bytes()
+                      if len(template) > 51200:
+                          raise ValueError('Inline CloudFormation templates are limited to 51,200 bytes')
+                      region = os.environ['AWS_REGION']
+                      account = os.environ[stage.upper() + '_ACCOUNT']
+                      iam = f'arn:{os.environ["PARTITION"]}:iam::{account}:role'
+                      creds = boto3.client('sts').assume_role(
+                          RoleArn=f'{iam}/delivery-{kind}-{stage}-{region}',
+                          RoleSessionName='delivery-publish')['Credentials']
+                      cfn = boto3.client(
+                          'cloudformation', region_name=region,
+                          aws_access_key_id=creds['AccessKeyId'],
+                          aws_secret_access_key=creds['SecretAccessKey'],
+                          aws_session_token=creds['SessionToken'])
+                      publish(cfn, f'delivery-{kind}', template.decode('utf-8'), f'{iam}/delivery-{kind}-cfn-{region}')
+                  PUBLISH
   CleanupLogs:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -354,7 +518,6 @@ Resources:
               cfnresponse.send(event, context, status, {}, bucket)
   EmptyArtifacts:
     Type: Custom::EmptyLabArtifacts
-    DependsOn: Readers
     Properties:
       ServiceToken: !GetAtt CleanupFunction.Arn
       ServiceTimeout: 360
@@ -371,7 +534,7 @@ Resources:
       RetentionInDays: 7
 Outputs:
   KeyArn:
-    Value: !GetAtt Key.Arn
+    Value: !If [CustomerManaged, !GetAtt Key.Arn, aws-managed]
   RoleArn:
     Value: !GetAtt PipelineRole.Arn
   ArtifactBucket:

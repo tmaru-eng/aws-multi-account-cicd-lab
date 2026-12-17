@@ -4,11 +4,13 @@ Parameters:
   ConnectionArn: {Type: String}
   Repository: {Type: String}
   RoleArn: {Type: String}
-  KeyArn: {Type: String}
+  KeyArn: {Type: String, Default: aws-managed}
   ArtifactBucket: {Type: String}
   DevAccount: {Type: String}
   StagingAccount: {Type: String}
   ProdAccount: {Type: String}
+Conditions:
+  CustomerManaged: !Not [!Equals [!Ref KeyArn, aws-managed]]
 Resources:
   Pipeline:
     Type: AWS::CodePipeline::Pipeline
@@ -20,7 +22,7 @@ Resources:
       ArtifactStore:
         Type: S3
         Location: !Ref ArtifactBucket
-        EncryptionKey: {Type: KMS, Id: !Ref KeyArn}
+        EncryptionKey: !If [CustomerManaged, {Type: KMS, Id: !Ref KeyArn}, !Ref AWS::NoValue]
       Stages:
         - Name: Source
           Actions:
@@ -42,16 +44,25 @@ Resources:
               OutputArtifacts: [{Name: Release}]
         - Name: Dev
           Actions:
-            - Name: Publish
-              RunOrder: 1
-              ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
-              RoleArn: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
-              Configuration:
-                ActionMode: CREATE_UPDATE
-                StackName: !Sub 'delivery-${Kind}'
-                TemplatePath: 'Release::release.json'
-                RoleArn: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
-              InputArtifacts: [{Name: Release}]
+            - !If
+                - CustomerManaged
+                - Name: Publish
+                  RunOrder: 1
+                  ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
+                  RoleArn: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  Configuration:
+                    ActionMode: CREATE_UPDATE
+                    StackName: !Sub 'delivery-${Kind}'
+                    TemplatePath: 'Release::release.json'
+                    RoleArn: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
+                  InputArtifacts: [{Name: Release}]
+                - Name: Publish
+                  RunOrder: 1
+                  ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+                  Configuration:
+                    ProjectName: !Sub 'delivery-${Kind}-publish'
+                    EnvironmentVariables: '[{"name":"STAGE","value":"dev","type":"PLAINTEXT"}]'
+                  InputArtifacts: [{Name: Release}]
             - Name: Verify
               RunOrder: 2
               ActionTypeId: {Category: Test, Owner: AWS, Provider: CodeBuild, Version: '1'}
@@ -61,16 +72,25 @@ Resources:
               InputArtifacts: [{Name: Release}]
         - Name: Staging
           Actions:
-            - Name: Publish
-              RunOrder: 1
-              ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
-              RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
-              Configuration:
-                ActionMode: CREATE_UPDATE
-                StackName: !Sub 'delivery-${Kind}'
-                TemplatePath: 'Release::release.json'
-                RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
-              InputArtifacts: [{Name: Release}]
+            - !If
+                - CustomerManaged
+                - Name: Publish
+                  RunOrder: 1
+                  ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
+                  RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  Configuration:
+                    ActionMode: CREATE_UPDATE
+                    StackName: !Sub 'delivery-${Kind}'
+                    TemplatePath: 'Release::release.json'
+                    RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
+                  InputArtifacts: [{Name: Release}]
+                - Name: Publish
+                  RunOrder: 1
+                  ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+                  Configuration:
+                    ProjectName: !Sub 'delivery-${Kind}-publish'
+                    EnvironmentVariables: '[{"name":"STAGE","value":"staging","type":"PLAINTEXT"}]'
+                  InputArtifacts: [{Name: Release}]
             - Name: Verify
               RunOrder: 2
               ActionTypeId: {Category: Test, Owner: AWS, Provider: CodeBuild, Version: '1'}
@@ -85,13 +105,22 @@ Resources:
               ActionTypeId: {Category: Approval, Owner: AWS, Provider: Manual, Version: '1'}
               Configuration:
                 CustomData: 'Verify staging for #{Git.CommitId} before approving production.'
-            - Name: Publish
-              RunOrder: 2
-              ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
-              RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
-              Configuration:
-                ActionMode: CREATE_UPDATE
-                StackName: !Sub 'delivery-${Kind}'
-                TemplatePath: 'Release::release.json'
-                RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
-              InputArtifacts: [{Name: Release}]
+            - !If
+                - CustomerManaged
+                - Name: Publish
+                  RunOrder: 2
+                  ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
+                  RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+                  Configuration:
+                    ActionMode: CREATE_UPDATE
+                    StackName: !Sub 'delivery-${Kind}'
+                    TemplatePath: 'Release::release.json'
+                    RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
+                  InputArtifacts: [{Name: Release}]
+                - Name: Publish
+                  RunOrder: 2
+                  ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+                  Configuration:
+                    ProjectName: !Sub 'delivery-${Kind}-publish'
+                    EnvironmentVariables: '[{"name":"STAGE","value":"prod","type":"PLAINTEXT"}]'
+                  InputArtifacts: [{Name: Release}]

@@ -24,11 +24,14 @@ def resources(filename):
     return yaml.load(Path(filename).read_text(), Loader=Loader)['Resources']
 
 
-def check(props):
+def check(props, customer_managed):
     assert props['ExecutionMode'] == 'QUEUED'
     stages = props['Stages']
     assert [s['Name'] for s in stages] == ['Source', 'Build', 'Dev', 'Staging', 'Prod']
-    source, build, dev, staging, prod = [s['Actions'] for s in stages]
+    source, build, dev, staging, prod = [
+        [a[1 if customer_managed else 2] if isinstance(a, list) else a for a in s['Actions']]
+        for s in stages
+    ]
     assert source[0]['Configuration']['BranchName'] == 'main'
     assert build[0]['OutputArtifacts'] == [{'Name': 'Release'}]
     assert len(prod) == 2
@@ -40,11 +43,16 @@ def check(props):
         assert test['InputArtifacts'] == [{'Name': 'Release'}]
     assert prod[0]['ActionTypeId']['Provider'] == 'Manual'
     assert prod[0]['RunOrder'] == 1 and prod[1]['RunOrder'] == 2
-    for action in (dev[0], staging[0], prod[1]):
-        assert action['ActionTypeId']['Provider'] == 'CloudFormation'
+    for stage, action in zip(('dev', 'staging', 'prod'), (dev[0], staging[0], prod[1])):
         assert action['InputArtifacts'] == [{'Name': 'Release'}]
-        assert action['Configuration']['TemplatePath'] == 'Release::release.json'
-        assert action['RoleArn'] != action['Configuration']['RoleArn']
+        if customer_managed:
+            assert action['ActionTypeId']['Provider'] == 'CloudFormation'
+            assert action['Configuration']['TemplatePath'] == 'Release::release.json'
+            assert action['RoleArn'] != action['Configuration']['RoleArn']
+        else:
+            assert action['ActionTypeId']['Provider'] == 'CodeBuild'
+            assert 'RoleArn' not in action
+            assert json.loads(action['Configuration']['EnvironmentVariables'])[0]['value'] == stage
 
 
 def check_cleanup(items):
@@ -58,12 +66,13 @@ def check_cleanup(items):
 
 
 check_cleanup(resources('cloudformation/tools.yaml'))
-check(resources('cloudformation/pipeline.yaml')['Pipeline']['Properties'])
+for customer_managed in (False, True):
+    check(resources('cloudformation/pipeline.yaml')['Pipeline']['Properties'], customer_managed)
 spec = resources('cloudformation/tools.yaml')['Build']['Properties']['Source']['BuildSpec']
 command, = yaml.safe_load(spec)['phases']['build']['commands']
 for kind in ('infra', 'app'):
     props = resources(templates / f'Delivery-{kind}-Pipeline.template.json')['Pipeline']['Properties']
-    check(props)
+    check(props, 'EncryptionKey' in props['ArtifactStore'])
     check_cleanup(resources(templates / f'Delivery-{kind}-Tools.template.json'))
     directory = scratch / kind
     shutil.copytree(Path('sample') / kind, directory, dirs_exist_ok=True)

@@ -9,7 +9,9 @@ Parameters:
     AllowedValues: [dev, staging, prod]
   KeyArn:
     Type: String
+    Default: aws-managed
 Conditions:
+  CustomerManaged: !Not [!Equals [!Ref KeyArn, aws-managed]]
   IsApp: !Equals [!Ref Kind, app]
   IsTestEnvironment: !Not [!Equals [!Ref Environment, prod]]
 Resources:
@@ -78,19 +80,28 @@ Resources:
               AWS: !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:root'
             Condition:
               ArnEquals:
-                aws:PrincipalArn: !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:role/delivery-${Kind}-pipeline-${AWS::Region}'
+                aws:PrincipalArn: !If
+                  - CustomerManaged
+                  - !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:role/delivery-${Kind}-pipeline-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:role/delivery-${Kind}-publish-${AWS::Region}'
             Action: sts:AssumeRole
       Policies:
         - PolicyName: Publish
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
-              - Effect: Allow
-                Action: [s3:GetObject, s3:GetObjectVersion]
-                Resource: !Sub 'arn:${AWS::Partition}:s3:::delivery-${Kind}-artifacts-${ToolsAccount}-${AWS::Region}/*'
-              - Effect: Allow
-                Action: [kms:Decrypt, kms:DescribeKey]
-                Resource: !Ref KeyArn
+              - !If
+                - CustomerManaged
+                - Effect: Allow
+                  Action: [s3:GetObject, s3:GetObjectVersion]
+                  Resource: !Sub 'arn:${AWS::Partition}:s3:::delivery-${Kind}-artifacts-${ToolsAccount}-${AWS::Region}/*'
+                - !Ref AWS::NoValue
+              - !If
+                - CustomerManaged
+                - Effect: Allow
+                  Action: [kms:Decrypt, kms:DescribeKey]
+                  Resource: !Ref KeyArn
+                - !Ref AWS::NoValue
               - Effect: Allow
                 Action: [cloudformation:CreateStack, cloudformation:UpdateStack, cloudformation:DescribeStacks, cloudformation:DescribeStackEvents, cloudformation:GetTemplate]
                 Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/delivery-${Kind}/*'

@@ -16,6 +16,7 @@ class CleanupGuideTest(unittest.TestCase):
         self.lab.aws = self.fake
         self.calls = []
         self.busy = False
+        self.stack_status = "CREATE_COMPLETE"
         self.account = CFG["tools"]
         self.repo = CFG["repositories"]["app"]
         self.resources = {"Delivery-app-Tools": {
@@ -36,7 +37,7 @@ class CleanupGuideTest(unittest.TestCase):
             names = {"tools": ["Delivery-app-Tools", "Delivery-app-Pipeline"],
                      "dev": ["Delivery-app-Dev", "delivery-app"]}.get(env, [])
             return {"StackSummaries": [
-                {"StackName": name, "StackStatus": "CREATE_COMPLETE",
+                {"StackName": name, "StackStatus": self.stack_status,
                  "StackId": f'arn:aws:cloudformation:{CFG["region"]}:{CFG[env]}:stack/{name}/unique'}
                 for name in names]}
         if command == "list-stack-resources":
@@ -65,6 +66,21 @@ class CleanupGuideTest(unittest.TestCase):
             self.lab.destroy()
         self.assertEqual(self.deleted(), ["delivery-app", "Delivery-app-Pipeline",
                                           "Delivery-app-Dev", "Delivery-app-Tools"])
+
+    def test_workloads_only_with_aws_managed_key(self):
+        self.lab.workloads_only = True
+        tools = self.resources["Delivery-app-Tools"]
+        del tools["Key"]
+        tools["Publish"] = "publish"
+        self.lab.inspect()
+        with patch("builtins.input", return_value="DELETE " + CFG["tools"]):
+            self.lab.destroy()
+        self.assertEqual(self.deleted(), ["delivery-app"])
+
+    def test_retry_delete_failed_stack(self):
+        self.stack_status = "DELETE_FAILED"
+        self.lab.inspect()
+        self.assertEqual(self.deleted(), [])
 
     def test_reject_wrong_account(self):
         self.account = CFG["prod"]

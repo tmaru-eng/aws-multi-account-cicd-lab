@@ -17,6 +17,51 @@ exec(textwrap.dedent(script), namespace)
 check = namespace["check"]
 
 
+class InlinePublishTest(unittest.TestCase):
+    class ClientError(Exception):
+        def __init__(self, code, message):
+            self.response = {"Error": {"Code": code, "Message": message}}
+
+    def setUp(self):
+        body = source.split("python3 -I - <<'PUBLISH'\n", 1)[1].split("\n                  PUBLISH\n", 1)[0]
+        module = {"__name__": "offline"}
+        with patch.dict(sys.modules, boto3=Mock(), **{"botocore.exceptions": Mock(ClientError=self.ClientError)}):
+            exec(textwrap.dedent(body), module)
+        self.publish = module["publish"]
+        self.cfn = Mock()
+        self.args = dict(StackName="delivery-app", TemplateBody="{}", RoleARN="execution")
+
+    def run_publish(self):
+        self.publish(self.cfn, "delivery-app", "{}", "execution")
+
+    def test_create_waits_for_stack(self):
+        self.cfn.describe_stacks.side_effect = self.ClientError("ValidationError", "Stack does not exist")
+        self.cfn.create_stack.return_value = {"StackId": "created"}
+        self.run_publish()
+        self.cfn.create_stack.assert_called_once_with(**self.args)
+        self.cfn.get_waiter.assert_called_once_with("stack_create_complete")
+        self.cfn.get_waiter.return_value.wait.assert_called_once_with(StackName="created")
+
+    def test_update_waits_for_stack(self):
+        self.cfn.update_stack.return_value = {"StackId": "updated"}
+        self.run_publish()
+        self.cfn.update_stack.assert_called_once_with(**self.args)
+        self.cfn.get_waiter.assert_called_once_with("stack_update_complete")
+        self.cfn.get_waiter.return_value.wait.assert_called_once_with(StackName="updated")
+
+    def test_no_changes_succeeds(self):
+        self.cfn.update_stack.side_effect = self.ClientError("ValidationError", "No updates are to be performed")
+        with patch("builtins.print"):
+            self.run_publish()
+        self.cfn.get_waiter.assert_not_called()
+
+    def test_access_denied_is_reported(self):
+        self.cfn.describe_stacks.side_effect = self.ClientError("AccessDenied", "Denied")
+        with self.assertRaises(self.ClientError):
+            self.run_publish()
+        self.cfn.create_stack.assert_not_called()
+
+
 class CleanupTest(unittest.TestCase):
     def setUp(self):
         self.sdk = Mock()

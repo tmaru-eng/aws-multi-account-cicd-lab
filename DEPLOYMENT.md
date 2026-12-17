@@ -1,10 +1,20 @@
 # GitHubへのpushから別アカウントのLambda更新まで
 
+[暗号化モード別のdraw.io構成図](architecture.drawio)
+
+既定の `aws-managed` では、PublishもToolsのCodeBuildで動きます。Tools内で成果物を復号して読み込み、STSで環境別の配布ロールを引き受けた後、対象アカウントのCloudFormationにテンプレート本文を送ります。本文には51,200バイトの上限があります。対象ロールにToolsのS3・KMSの読取許可は不要です。Dev・Stagingの検証専用ロールと、本番の手動承認は両モードで共通です。
+
+以下のシーケンス図と成果物のクロスアカウント読取は、`customer-managed` の場合です。
+
 [設計書](SPEC.md) ／ [ディレクトリと検証手順](README.md)
 
 **ToolsでCodePipelineが進行を管理し、各環境のCloudFormationがリソースを更新する。** ToolsからDev、Staging、Prodへそれぞれ直接アクセスする。DevからStaging、StagingからProdへのアクセス権は不要。
 
 ここではアプリ用の `delivery-app` を例にする。基盤用の `delivery-infra` も同じ流れで、更新先がロググループになる。初回は各環境で基盤の `DeliveryLogGroup` が必要。[初回構築の順序](SPEC.md#5-権限と初回の順序)を参照。
+
+### CodeDeployを使う場面
+
+今回のLambdaとロググループはCloudFormationで更新する。Lambdaの公開済みバージョン間で本番トラフィックを段階的に切り替える要件がある場合、CodeDeployのカナリアや線形配信を組み合わせる。[AWS CodeDeployのLambda配布](https://docs.aws.amazon.com/codedeploy/latest/userguide/primary-components.html)
 
 ## 1. どこで何が動くか
 

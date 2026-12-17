@@ -38,8 +38,9 @@ def validate_plan(plan, expected):
 
 
 class Lab:
-    def __init__(self, cfg, mode):
+    def __init__(self, cfg, mode, workloads_only=False):
         self.cfg, self.mode = cfg, mode
+        self.workloads_only = workloads_only
         self.region = cfg["region"]
         ids = [cfg[e] for e in ("tools", *TARGETS)]
         require(len(set(ids)) == 4 and all(re.fullmatch(r"[0-9]{12}", x) for x in ids),
@@ -61,7 +62,7 @@ class Lab:
         if not matches:
             return None
         stack, = matches
-        require(stack["StackStatus"] in {"CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"},
+        require(stack["StackStatus"] in {"CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE", "DELETE_FAILED"},
                 f"Check status of {name} before cleanup")
         stack_id = stack["StackId"]
         prefix = f"arn:aws:cloudformation:{self.region}:{self.cfg[env]}:stack/{name}/"
@@ -69,7 +70,7 @@ class Lab:
         resources = self.aws(env, "cloudformation", "list-stack-resources", "--stack-name", stack_id)
         ids = {r["LogicalResourceId"]: r.get("PhysicalResourceId") for r in resources["StackResourceSummaries"]}
         require(required <= ids.keys() <= allowed, f"Unexpected or old template: {env}/{name}")
-        return stack_id, ids
+        return stack_id, ids, stack["StackStatus"]
 
     def inspect(self):
         for env in ("tools", *TARGETS):
@@ -83,10 +84,10 @@ class Lab:
             tools = self.stack("tools", prefix + "Tools",
                 {"Artifacts", "Build", "BuildLogs", "BuildRole", "Check", "CheckLogs", "CheckRole",
                  "CleanupFunction", "CleanupLogs", "CleanupRole", "EmptyArtifacts", "Key",
-                 "PipelineRole", "Readers", "CDKMetadata"},
-                {"Artifacts", "EmptyArtifacts", "Key", "PipelineRole"})
+                 "PipelineRole", "Readers", "Publish", "PublishLogs", "PublishRole", "CDKMetadata"},
+                {"Artifacts", "EmptyArtifacts", "PipelineRole"})
             pipeline = self.stack("tools", prefix + "Pipeline", {"Pipeline", "CDKMetadata"}, {"Pipeline"})
-            if tools and self.mode == "stacks" and not pipeline:
+            if tools and self.mode == "stacks" and not pipeline and tools[2] != "DELETE_FAILED":
                 raise RuntimeError(f"No matching Pipeline stack for {name}. Check the IaC mode or use manual cleanup.")
             require(not pipeline or self.mode == "stacks", "Use stacks for CDK/CloudFormation")
             if name in existing:
@@ -121,9 +122,15 @@ class Lab:
             if tools:
                 bucket = f'delivery-{kind}-artifacts-{self.cfg["tools"]}-{self.region}'
                 require(tools[1]["Artifacts"] == bucket, "Unexpected bucket")
-                print(f"Erase all versions: {bucket} / schedule KMS deletion: {tools[1]['Key']}")
+                if not self.workloads_only:
+                    print(f"Erase all versions: {bucket}")
+                    if "Key" in tools[1]:
+                        print(f"Schedule KMS deletion: {tools[1]['Key']}")
                 self.add_stack("tools", kind, tools[0])
         self.check_idle()
+        if self.workloads_only:
+            self.platform.clear()
+            self.expected.clear()
         for env, arn in self.workloads + self.platform:
             print(f"Delete {env}: {arn}")
         for arn in self.expected.values():
@@ -146,11 +153,12 @@ class Lab:
             print("No matching resources")
             return
         work = ROOT / ".local-check"
-        if self.mode == "terraform":
+        use_terraform = self.mode == "terraform" and not self.workloads_only
+        if use_terraform:
             work.mkdir(exist_ok=True)
-        with (tempfile.TemporaryDirectory(dir=work) if self.mode == "terraform" else nullcontext()) as tmp:
+        with (tempfile.TemporaryDirectory(dir=work) if use_terraform else nullcontext()) as tmp:
             tf = ["terraform", "-chdir=terraform"]
-            if self.mode == "terraform":
+            if use_terraform:
                 plan = str(Path(tmp) / "cleanup.tfplan")
                 require(not os.getenv("TF_DATA_DIR"), "Unset TF_DATA_DIR first")
                 print(run(*tf, "plan", "-destroy", "-input=false", "-out=" + plan))
@@ -162,16 +170,17 @@ class Lab:
                 print("Deleting", arn, flush=True)
                 self.aws(env, "cloudformation", "delete-stack", "--stack-name", arn)
                 self.aws(env, "cloudformation", "wait", "stack-delete-complete", "--stack-name", arn)
-            if self.mode == "terraform":
+            if use_terraform:
                 subprocess.run([*tf, "apply", "-input=false", plan], cwd=ROOT, check=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("stacks", "terraform"))
+    parser.add_argument("--workloads-only", action="store_true", help="Delete Lambda and log stacks only")
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
-    lab = Lab(json.loads((ROOT / "settings.local.json").read_text()), args.mode)
+    lab = Lab(json.loads((ROOT / "settings.local.json").read_text()), args.mode, args.workloads_only)
     lab.inspect()
     if args.execute:
         lab.destroy()

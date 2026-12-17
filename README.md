@@ -1,21 +1,23 @@
 # GitHub → AWS CodePipeline の3環境テンプレート
 
-GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した成果物を手動承認後にProdへ配布するサンプルです。CloudFormation・CDK・Terraformの3方式を比較できます。AWSへのデプロイは未検証です。
+GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した成果物を手動承認後にProdへ配布するサンプルです。CloudFormation・CDK・Terraformの3方式を比較できます。
 
 [AWSへのデプロイ](#awsへのデプロイ) ・ [後片付け（destroy）](#後片付けdestroy)
 
 > [!WARNING]
-> 検証専用です。Toolsスタックを削除すると、成果物バケットの全バージョン・削除マーカーと専用ログを削除し、KMSキーの削除を予約します。共有データは置かないでください。
+> 検証専用です。Toolsスタックを削除すると、成果物バケットの全バージョン・削除マーカーと専用ログを削除し、`customer-managed` で作成したKMSキーの削除を予約します。共有データは置かないでください。
 
-![アカウント構成と成果物の経路](architecture.svg)
+![AWS管理キーを使う既定の構成](architecture.png)
+
+[編集用のdraw.ioファイルをダウンロード（3ページ）](architecture.drawio?raw=true) · [配布構成PNG](architecture.png) · [IaC 3方式の比較PNG](architecture-iac.png)
 
 **[設計書を読む（構成図・比較表・承認と障害時の流れ）](SPEC.md)**
 
 基盤とLambdaを独立してリリースする例。2リポジトリのmainを起点に、同型のパイプラインを2本作る。各パイプラインは1回ビルドし、DevとStagingへ自動配布、本番のみ手動承認。次に決めるのは、基盤とアプリを別々に承認したいかどうか。常に同時なら設計書のA案で簡略化できる。
 
-[pushから各環境へのデプロイとIAMロールを図で追う](DEPLOYMENT.md)
+[環境分離の方針](SPEC.md#アカウントの境界) · [pushから各環境へのデプロイとIAMロールを図で追う](DEPLOYMENT.md)
 
-[4アカウントの構成図](architecture.svg) ・ [KMSの選択肢とアカウント名](SPEC.md#名前の付け方)
+[4アカウントの構成図（draw.io）](architecture.drawio) ・ [KMSの選択肢とアカウント名](SPEC.md#名前の付け方)
 
 ## まずAWS利用料ゼロで試す
 
@@ -25,7 +27,7 @@ GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した�
 python3 -B test_local.py
 ```
 
-アプリ2件と基盤1件の単体テスト、デプロイ後の判定7件、削除処理6件の計16件を実行する。3つのテスト群がすべてOKなら成功。本番指定の拒否、異常応答による停止、削除時の対象チェックも確認する。実際のAWS呼び出しはモックに置き換えるため、IAMや実環境の疎通確認にはならない。[テスト設計と費用](SPEC.md#テストの実行場所と停止条件)を参照。
+アプリ2件と基盤1件の単体テスト、デプロイ後の判定7件、削除処理6件、配布処理4件を実行する。すべてのテスト群がOKなら成功。本番指定の拒否、異常応答による停止、削除時の対象チェックも確認する。実際のAWS呼び出しはモックに置き換えるため、IAMや実環境の疎通確認にはならない。[テスト設計と費用](SPEC.md#テストの実行場所と停止条件)を参照。
 
 ### AWS Emulatorで確認できる範囲
 
@@ -38,7 +40,10 @@ python3 -B test_local.py
 ```text
 aws-multi-account-cicd-lab/
 ├── README.md             入口・検証手順
-├── architecture.svg      アカウントと成果物の経路
+├── architecture.drawio   暗号化モード別の編集用構成図
+├── architecture.png      既定構成のプレビュー
+├── architecture-iac.png  CloudFormation・CDK・Terraformの比較
+├── architecture.svg      従来のCMKあり構成図
 ├── SPEC.md               構成比較と設計判断
 ├── DEPLOYMENT.md         実行順・クロスアカウント権限・テスト範囲
 ├── example.json          架空の設定例
@@ -71,7 +76,16 @@ aws-multi-account-cicd-lab/
 
 [設定例](example.json)は架空値。Terraformの場合はこのJSON全体を settings キーの値に置き、delivery-tools、delivery-dev、delivery-staging、delivery-prod のAWSプロファイルを使う。実値やstateはGit管理外で保護する。
 
-CloudFormationではToolsの出力 KeyArn を各targetに渡し、RoleArn・ArtifactBucket・KeyArn をpipelineに渡す。Repositoryは owner/repo。IAMの名前指定があるため CAPABILITY_NAMED_IAM が必要。CDKでも各targetの KeyArn は同系統のTools出力を手動で渡す。CDK利用時は各環境のbootstrapが前提。CDKとTerraformは両系統の定義を同時に作るため、[初回の順序](SPEC.md#5-権限と初回の順序)に注意する。
+### 成果物の暗号化と配布の設定
+
+| `settings.local.json` の `artifact_encryption` | 仕組み |
+|---|---|
+| `aws-managed`（省略時） | AWS管理キー `aws/s3`。ToolsのCodeBuildが成果物を読み、対象環境のロールでCloudFormationにテンプレート本文を渡す。本文の上限は51,200バイト。 |
+| `customer-managed` | Toolsに基盤用とアプリ用のCMKを作成。各環境のアクションロールが成果物を読み、CodePipelineのCloudFormationアクションで配布する。 |
+
+両方とも4アカウント構成、Dev・Stagingの自動検証、本番の手動承認を使います。設定は作成前に選びます。検証環境でモードを切り替えるときは、現在のモードでdestroyを完了してから再作成してください。[設計書](SPEC.md#kmsの選択肢)
+
+CloudFormationではToolsの出力 KeyArn を各targetに渡し、RoleArn・ArtifactBucket・KeyArn をpipelineに渡す。Repositoryは owner/repo。IAMの名前指定があるため CAPABILITY_NAMED_IAM が必要。CDKでも各targetの KeyArn は同系統のTools出力を手動で渡す。CDK利用時は各環境のbootstrapが前提。CDKとTerraformでは、[初回の順序](SPEC.md#5-権限と初回の順序)に注意する。
 
 ## IaCを含むローカル検証
 
@@ -87,7 +101,8 @@ uv venv --allow-existing "$S/.venv"
 uv pip install --python "$S/.venv/bin/python" cfn-lint==1.63.0
 NODE_PATH="$S/node_modules" CDK_OUTDIR="$S/final" node cdk/app.js example.json
 "$S/.venv/bin/python" verify.py "$S"
-"$S/.venv/bin/cfn-lint" cloudformation/*.yaml "$S"/final/*.template.json "$S"/infra/release.json "$S"/app/release.json
+"$S/.venv/bin/cfn-lint" cloudformation/*.yaml "$S"/infra/release.json "$S"/app/release.json
+"$S/.venv/bin/cfn-lint" --ignore-checks W1028 W8003 -- "$S"/final/*.template.json
 export TF_DATA_DIR="$S/.terraform"
 terraform -chdir=terraform init -backend=false -lockfile=readonly
 terraform fmt -check terraform
@@ -99,13 +114,27 @@ terraform -chdir=terraform validate
 | 確認項目 | 結果 |
 |---|---|
 | CDK 2.279.0で合成 | 2系統×5スタック |
-| cfn-lint 1.63.0 | 手書き3、合成10、生成成果物2が通過 |
+| cfn-lint 1.63.0 | 手書き3、合成10、生成成果物2が通過。CDK合成済みテンプレートの暗号化条件は設定値が固定されるため、到達不能な分岐に関する警告2種を除外 |
 | Terraform 1.5.7 / AWS provider 6.75.0 | fmt -check、validate成功 |
-| Python標準ライブラリのみ | 単体3件・デプロイ後の判定7件・削除処理6件が成功 |
+| Python標準ライブラリのみ | 単体3件、デプロイ後の判定7件、削除処理15件、配布処理4件が成功 |
 | CodeBuildのbuildコマンドをローカル実行 | 2系統でrelease.json生成。組み込んだLambdaは200と Hello from Lambda を返した |
 | 手書き・CDK版の構造テスト | ステージ順、Dev・StagingのVerify、成果物の共用、Prodの承認順、ロール分離を確認 |
 
-Terraformのplan・apply、GitHub接続、AWS上のビルド・権限・実際の承認と更新は未検証。IaCにアカウントや接続、GitHubリポジトリ、承認者の作成は含まない。
+## AWSでの実機検証
+
+4アカウントの検証環境で、既定の `aws-managed`（カスタマーマネージドキーなし）を使いました。各方式で、基盤用とアプリ用の両方を実際のGitHub pushから起動しました。
+
+| IaC | push・単体テスト | Dev・Staging配布後テスト | 手動承認・Prod配布 | destroy |
+|---|---|---|---|---|
+| CloudFormation | 成功 | 成功 | 成功 | 確認済み |
+| CDK | 成功 | 成功 | 成功 | 確認済み |
+| Terraform | 成功 | 成功 | 成功 | 確認済み |
+
+Prodは承認待ちになったことを確認してから承認アクションを実行し、その後に配布されたことを確認しました。削除後は対象のCodePipeline、CloudFormationスタック、CodeBuildプロジェクト、成果物バケットが消えたことを確認しました。CDKでは検証専用のbootstrapも片付けました。 `customer-managed` の確認範囲はローカルです。
+
+Terraformの初回は、基盤とアプリを同時作成するとアプリが基盤のExportより先に起動する場合があります。基盤の配布と検証の完了後にアプリを有効化する手順を実機で確認しました。
+
+IaCで管理するのはパイプラインと配布に使うリソースです。AWSアカウント、GitHub接続・リポジトリ、承認者は事前に用意します。
 
 ## AWSへのデプロイ
 
@@ -168,7 +197,8 @@ lab_cfn_deploy() (
           "ProdAccount=$(jq -r .prod "$CFG")" "ConnectionArn=$(jq -r .connection "$CFG")")
   lab_aws tools cloudformation deploy --stack-name "Delivery-$kind-Tools" \
     --template-file cloudformation/tools.yaml --capabilities CAPABILITY_NAMED_IAM \
-    --parameter-overrides "${common[@]}" --no-fail-on-empty-changeset
+    --parameter-overrides "${common[@]}" "ArtifactEncryption=$(jq -r '.artifact_encryption // "aws-managed"' "$CFG")" \
+    --no-fail-on-empty-changeset
   key=$(lab_output "$kind" KeyArn)
   role=$(lab_output "$kind" RoleArn)
   bucket=$(lab_output "$kind" ArtifactBucket)
@@ -225,18 +255,26 @@ unset TF_DATA_DIR
 lab_check_accounts
 jq '{settings: .}' "$CFG" > terraform/lab.auto.tfvars.json
 terraform -chdir=terraform init
-terraform -chdir=terraform plan -out=deploy.tfplan
+terraform -chdir=terraform plan -var='enable_app_pipeline=false' -out=deploy.tfplan
 # 4アカウントの対象と変更内容を確認してから適用
 terraform -chdir=terraform apply deploy.tfplan
 ```
 
-この方式では両方のパイプラインを同時に作ります。アプリrepoにmainがまだないと、初回のSourceは失敗し得ます。基盤の完了後にアプリをpushし、必要ならToolsから変更のリリースを実行します。設定を変えた場合は変数ファイルも再生成し、新しくplanを作ります。
+初回は基盤パイプラインと、アプリ用も含む共通の配布リソースを作ります。まず「3. 動作確認」の手順1〜2を完了し、3環境で基盤の `DeliveryLogGroup` 出力が存在することを確認します。次に次のplanでアプリパイプラインを有効にします。
+
+```bash
+terraform -chdir=terraform plan -var='enable_app_pipeline=true' -out=app-pipeline.tfplan
+# アプリのパイプラインが追加されることを確認してから適用
+terraform -chdir=terraform apply app-pipeline.tfplan
+```
+
+CodePipelineはパイプライン作成時に初回実行を開始する場合があります。基盤より先にアプリが実行されると、ログ基盤のExportが存在せずLambdaのデプロイは失敗します。既存環境を更新するときは、現在の有効化状態に対応する値でplanを作り、意図しないパイプライン削除がないことを確認します。
 
 ### 3. 動作確認
 
 1. ToolsのCodePipelineで `delivery-infra` を開き、Source → Build → Dev → Staging の成功を確認。Dev・StagingではPublishの後にVerifyが走ります。
 2. ProdのApproveでコミットと検証結果を確認して承認。3環境で `delivery-infra` の出力に `DeliveryLogGroup` があることを確認します。
-3. `sample/app/` の中身をアプリrepoのmain直下へpush。A・Bでは上記のapp用コマンドを実行し、Cでは既存パイプラインを確認します。
+3. 基盤完了後にアプリパイプラインを準備します。A・Bでは上記のapp用コマンドを実行し、Cではアプリパイプラインを有効にします。その後、`sample/app/` の中身をアプリrepoのmain直下へpushして起動を確認します。
 4. `delivery-app` のDevとStagingでLambdaの確認が成功し、Prodで停止することを確認。承認後にProdの関数が更新されます。却下の試験ではProdを更新せずに停止します。
 
 ```bash
@@ -264,6 +302,8 @@ python3 scripts/cleanup.py stacks
 python3 scripts/cleanup.py terraform
 ```
 
+配布基盤を残して、各環境のLambdaとログ基盤だけ消す場合は `--workloads-only` を追加します。次にパイプラインを実行すると再作成されます。配布基盤の継続費用は利用状況に応じて発生します。
+
 一覧を確認して削除する場合だけ、同じコマンドに `--execute` を付けます。例は `python3 scripts/cleanup.py stacks --execute` です。表示された `DELETE <ToolsアカウントID>` を入力するまで削除は始まりません。
 
 - **CloudFormation / CDK** は両方式ともCloudFormation APIで対象のスタックIDを指定して削除します。CDKToolkitは対象外です。
@@ -271,7 +311,7 @@ python3 scripts/cleanup.py terraform
 - アプリ → ログ基盤 → 配布基盤の順に片付けます。成功したら手順4に進みます。**手順1〜3の重複実行は不要です。**
 - 旧テンプレート、想定外のリソース、接続先の不一致、処理中のパイプラインなどを検出すると停止します。削除途中の失敗は元に戻りません。スタックイベントと残存リソースを確認し、必要に応じて以下の手動手順を使います。実行中に新たなpushが入らないようにしてください。
 
-スクリプト自体のテストは `python3 -B test_cleanup.py` で実行できます。AWSに接続せず、疑似応答で対象の照合と削除順序を確認します。実環境での削除は未検証です。
+スクリプト自体のテストは `python3 -B test_cleanup.py` で実行できます。AWSに接続せず、疑似応答で対象の照合と削除順序を確認します。
 
 ### 1. 手動の場合は更新を止め、削除対象を記録
 
@@ -344,8 +384,8 @@ terraform -chdir=terraform state list
 | 対象 | Toolsスタック削除時の動作 | 確認先 |
 |---|---|---|
 | 成果物S3 | 専用Lambdaが現行・過去バージョンと削除マーカーを空にし、CloudFormationがバケットを削除 | ToolsのS3で控えたバケット名がないこと |
-| KMS | [PendingWindowInDays](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-kms-key.html) を7日に設定。削除待ち中は復号不可 | ToolsのKMSで控えたキーが PendingDeletion になり、削除予定日が表示されること |
-| ビルド・テスト・削除処理のログ | 専用ロググループも削除。稼働中の保持期間は7日 | ToolsのCloudWatch Logs |
+| KMS（customer-managed） | [PendingWindowInDays](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-kms-key.html) を7日に設定。削除待ち中は復号不可 | ToolsのKMSで控えたキーが PendingDeletion になり、削除予定日が表示されること |
+| ビルド・テスト・配布・削除処理のログ | 専用ロググループも削除。稼働中の保持期間は7日 | ToolsのCloudWatch Logs |
 
 **削除失敗時** はスタックイベントと削除用Lambdaのログを確認します。停止中の書き込みが再開していないか、権限不足やオブジェクトロックがないかを確認し、原因を解消してから削除を再試行します。大量のバージョンがあり処理時間を超えた場合も、残った分から再試行できます。KMSの削除予約にはスタック操作主体の `kms:ScheduleKeyDeletion` 権限が必要です。
 

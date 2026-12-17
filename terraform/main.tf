@@ -9,23 +9,35 @@ terraform {
 }
 variable "settings" {
   type = object({
-    tools        = string
-    dev          = string
-    staging      = string
-    prod         = string
-    region       = string
-    repositories = object({ infra = string, app = string })
-    connection   = string
+    tools               = string
+    dev                 = string
+    staging             = string
+    prod                = string
+    region              = string
+    repositories        = object({ infra = string, app = string })
+    connection          = string
+    artifact_encryption = optional(string, "aws-managed")
   })
+  validation {
+    condition     = contains(["aws-managed", "customer-managed"], var.settings.artifact_encryption)
+    error_message = "artifact_encryption must be aws-managed or customer-managed."
+  }
   validation {
     condition     = length(distinct([var.settings.tools, var.settings.dev, var.settings.staging, var.settings.prod])) == 4
     error_message = "Use four distinct accounts."
   }
 }
 
+variable "enable_app_pipeline" {
+  type        = bool
+  default     = true
+  description = "Create the app pipeline after its foundation has been deployed to all three accounts."
+}
+
 locals {
-  cfg      = var.settings
-  accounts = { dev = local.cfg.dev, staging = local.cfg.staging, prod = local.cfg.prod }
+  cfg              = var.settings
+  customer_managed = local.cfg.artifact_encryption == "customer-managed"
+  accounts         = { dev = local.cfg.dev, staging = local.cfg.staging, prod = local.cfg.prod }
 }
 
 provider "aws" {
@@ -63,11 +75,12 @@ resource "aws_cloudformation_stack" "tools" {
   capabilities  = ["CAPABILITY_NAMED_IAM"]
   template_body = file("${path.module}/../cloudformation/tools.yaml")
   parameters = {
-    Kind           = each.key
-    ConnectionArn  = local.cfg.connection
-    DevAccount     = local.cfg.dev
-    StagingAccount = local.cfg.staging
-    ProdAccount    = local.cfg.prod
+    Kind               = each.key
+    ConnectionArn      = local.cfg.connection
+    ArtifactEncryption = local.cfg.artifact_encryption
+    DevAccount         = local.cfg.dev
+    StagingAccount     = local.cfg.staging
+    ProdAccount        = local.cfg.prod
   }
 }
 
@@ -81,7 +94,7 @@ resource "aws_cloudformation_stack" "dev" {
     Kind         = each.key
     Environment  = "dev"
     ToolsAccount = local.cfg.tools
-    KeyArn       = aws_cloudformation_stack.tools[each.key].outputs["KeyArn"]
+    KeyArn       = local.customer_managed ? aws_cloudformation_stack.tools[each.key].outputs["KeyArn"] : "aws-managed"
   }
 }
 
@@ -95,7 +108,7 @@ resource "aws_cloudformation_stack" "staging" {
     Kind         = each.key
     Environment  = "staging"
     ToolsAccount = local.cfg.tools
-    KeyArn       = aws_cloudformation_stack.tools[each.key].outputs["KeyArn"]
+    KeyArn       = local.customer_managed ? aws_cloudformation_stack.tools[each.key].outputs["KeyArn"] : "aws-managed"
   }
 }
 
@@ -109,12 +122,15 @@ resource "aws_cloudformation_stack" "prod" {
     Kind         = each.key
     Environment  = "prod"
     ToolsAccount = local.cfg.tools
-    KeyArn       = aws_cloudformation_stack.tools[each.key].outputs["KeyArn"]
+    KeyArn       = local.customer_managed ? aws_cloudformation_stack.tools[each.key].outputs["KeyArn"] : "aws-managed"
   }
 }
 
 resource "aws_codepipeline" "delivery" {
-  for_each       = local.cfg.repositories
+  for_each = {
+    for kind, repository in local.cfg.repositories : kind => repository
+    if kind == "infra" || var.enable_app_pipeline
+  }
   provider       = aws.tools
   depends_on     = [aws_cloudformation_stack.dev, aws_cloudformation_stack.staging, aws_cloudformation_stack.prod]
   name           = "delivery-${each.key}"
@@ -124,9 +140,12 @@ resource "aws_codepipeline" "delivery" {
   artifact_store {
     type     = "S3"
     location = aws_cloudformation_stack.tools[each.key].outputs["ArtifactBucket"]
-    encryption_key {
-      type = "KMS"
-      id   = aws_cloudformation_stack.tools[each.key].outputs["KeyArn"]
+    dynamic "encryption_key" {
+      for_each = local.customer_managed ? [1] : []
+      content {
+        type = "KMS"
+        id   = aws_cloudformation_stack.tools[each.key].outputs["KeyArn"]
+      }
     }
   }
   stage {
@@ -178,18 +197,21 @@ resource "aws_codepipeline" "delivery" {
       }
       action {
         name            = "Publish"
-        category        = "Deploy"
+        category        = local.customer_managed ? "Deploy" : "Build"
         owner           = "AWS"
-        provider        = "CloudFormation"
+        provider        = local.customer_managed ? "CloudFormation" : "CodeBuild"
         version         = "1"
         run_order       = stage.value == "prod" ? 2 : 1
         input_artifacts = ["Release"]
-        role_arn        = "arn:aws:iam::${local.accounts[stage.value]}:role/delivery-${each.key}-${stage.value}-${local.cfg.region}"
-        configuration = {
+        role_arn        = local.customer_managed ? "arn:aws:iam::${local.accounts[stage.value]}:role/delivery-${each.key}-${stage.value}-${local.cfg.region}" : null
+        configuration = local.customer_managed ? {
           ActionMode   = "CREATE_UPDATE"
           StackName    = "delivery-${each.key}"
           TemplatePath = "Release::release.json"
           RoleArn      = "arn:aws:iam::${local.accounts[stage.value]}:role/delivery-${each.key}-cfn-${local.cfg.region}"
+          } : {
+          ProjectName          = "delivery-${each.key}-publish"
+          EnvironmentVariables = jsonencode([{ name = "STAGE", value = stage.value, type = "PLAINTEXT" }])
         }
       }
       dynamic "action" {
