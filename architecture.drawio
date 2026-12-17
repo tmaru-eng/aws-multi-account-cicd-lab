@@ -1,0 +1,366 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram id="managed" name="AWS管理キー / 検証用">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1280" pageHeight="850" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="GitHub から AWS 3環境への CI/CD" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=30;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="35" y="26" width="650" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="aws-managed：Tools内で成果物を読み、CloudFormationへテンプレート本文を渡す" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=16;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="35" y="75" width="1080" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="github" value="" style="rounded=1;arcSize=10;fillColor=#F5F7FA;strokeColor=#ABB9C8;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="35" y="133" width="205" height="243" as="geometry" />
+        </mxCell>
+        <mxCell id="github-head" value="GitHub" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=21;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="55" y="146" width="145" height="33" as="geometry" />
+        </mxCell>
+        <mxCell id="repo-infra" value="基盤リポジトリ / main" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=15;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="194" width="160" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="repo-app" value="アプリリポジトリ / main" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=15;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="252" width="165" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="push" value="mainへのpushを検知" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="317" width="160" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="tools" value="" style="rounded=1;arcSize=10;fillColor=#F1F6FF;strokeColor=#7491AF;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="280" y="133" width="542" height="595" as="geometry" />
+        </mxCell>
+        <mxCell id="tools-head" value="lab-tools  /  配布アカウント" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=21;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="302" y="147" width="480" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="pipes" value="基盤用・アプリ用の2本で同じ順に環境を昇格" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=14;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="302" y="188" width="480" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="connections" value="CodeConnections" style="rounded=1;fillColor=#FFFFFF;strokeColor=#A4B6CD;fontColor=#172C45;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="312" y="244" width="110" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="pipeline" value="CodePipeline" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codepipeline;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="510" y="239" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="build" value="CodeBuild&lt;br&gt;単体テスト・ビルド" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codebuild;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="685" y="239" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" value="Amazon S3&lt;br&gt;release.json" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;fillColor=#3F8624;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="685" y="371" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="kms" value="AWS KMS&lt;br&gt;aws/s3" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.key_management_service;fillColor=#DD344C;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="510" y="371" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy" value="CodeBuild&lt;br&gt;配布" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codebuild;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="685" y="511" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="check" value="CodeBuild&lt;br&gt;配布後の検証" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codebuild;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="510" y="511" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="approval" value="本番の手動承認" style="rounded=1;fillColor=#FFF4D9;strokeColor=#B77B20;fontColor=#6F4200;fontStyle=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="658" y="651" width="101" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="ordering" value="Dev → Staging → 本番承認 → Prod" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=16;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="302" y="652" width="335" height="37" as="geometry" />
+        </mxCell>
+        <mxCell id="account-dev" value="" style="rounded=1;arcSize=10;fillColor=#F5F8FA;strokeColor=#91A4B9;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="929" y="133" width="307" height="188" as="geometry" />
+        </mxCell>
+        <mxCell id="account-label-dev" value="lab-dev" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=19;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="948" y="144" width="160" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy-dev" value="AWS CloudFormation" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="955" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lambda-dev" value="AWS Lambda" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;fillColor=#ED7100;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1056" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="logs-dev" value="CloudWatch Logs" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch;fillColor=#E7157B;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1153" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="note-dev" value="自動デプロイ・検証" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="949" y="284" width="235" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="workload-dev" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="deploy-dev" target="lambda-dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="log-dev" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="lambda-dev" target="logs-dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-staging" value="" style="rounded=1;arcSize=10;fillColor=#F5F8FA;strokeColor=#91A4B9;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="929" y="336" width="307" height="188" as="geometry" />
+        </mxCell>
+        <mxCell id="account-label-staging" value="lab-staging" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=19;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="948" y="347" width="160" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy-staging" value="AWS CloudFormation" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="955" y="393" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lambda-staging" value="AWS Lambda" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;fillColor=#ED7100;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1056" y="393" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="logs-staging" value="CloudWatch Logs" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch;fillColor=#E7157B;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1153" y="393" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="note-staging" value="自動デプロイ・検証" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="949" y="487" width="235" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="workload-staging" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="deploy-staging" target="lambda-staging">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="log-staging" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="lambda-staging" target="logs-staging">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-prod" value="" style="rounded=1;arcSize=10;fillColor=#FFF8ED;strokeColor=#CA995B;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="929" y="539" width="307" height="188" as="geometry" />
+        </mxCell>
+        <mxCell id="account-label-prod" value="lab-prod" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=19;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="948" y="550" width="160" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy-prod" value="AWS CloudFormation" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="955" y="596" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lambda-prod" value="AWS Lambda" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;fillColor=#ED7100;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1056" y="596" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="logs-prod" value="CloudWatch Logs" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch;fillColor=#E7157B;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1153" y="596" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="note-prod" value="手動承認の後に配布" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="949" y="690" width="235" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="workload-prod" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="deploy-prod" target="lambda-prod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="log-prod" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="lambda-prod" target="logs-prod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="event" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.53;entryX=0;entryY=0.5;" edge="1" parent="1" source="github" target="connections">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="source" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="connections" target="pipeline">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="build-link" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="pipeline" target="build">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="release" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="build" target="s3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="768" y="263" />
+              <mxPoint x="768" y="395" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="encrypt" value="暗号化" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="kms" target="s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="publish" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="s3" target="deploy">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="768" y="395" />
+              <mxPoint x="768" y="535" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="account-publish-dev" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.1;entryX=0;entryY=0.5;" edge="1" parent="1" source="deploy" target="deploy-dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-publish-staging" value="STS AssumeRole" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.45;entryX=0;entryY=0.5;" edge="1" parent="1" source="deploy" target="deploy-staging">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-publish-prod" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.85;entryX=0;entryY=0.5;" edge="1" parent="1" source="deploy" target="deploy-prod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="test-details" value="検証専用ロールで対象の&lt;br&gt;Lambda応答・基盤出力を確認" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="302" y="510" width="190" height="73" as="geometry" />
+        </mxCell>
+        <mxCell id="footer" value="CDK・Terraform・CloudFormationはこの配布基盤を作るための代替手段です。" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=15;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="35" y="755" width="1120" height="37" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="customer" name="カスタマー管理キー">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1280" pageHeight="850" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="GitHub から AWS 3環境への CI/CD" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=30;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="35" y="26" width="650" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="subtitle" value="customer-managed：対象アカウントのアクションロールがToolsの成果物を読み取る" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=16;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="35" y="75" width="1080" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="github" value="" style="rounded=1;arcSize=10;fillColor=#F5F7FA;strokeColor=#ABB9C8;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="35" y="133" width="205" height="243" as="geometry" />
+        </mxCell>
+        <mxCell id="github-head" value="GitHub" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=21;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="55" y="146" width="145" height="33" as="geometry" />
+        </mxCell>
+        <mxCell id="repo-infra" value="基盤リポジトリ / main" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=15;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="194" width="160" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="repo-app" value="アプリリポジトリ / main" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=15;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="252" width="165" height="28" as="geometry" />
+        </mxCell>
+        <mxCell id="push" value="mainへのpushを検知" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="55" y="317" width="160" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="tools" value="" style="rounded=1;arcSize=10;fillColor=#F1F6FF;strokeColor=#7491AF;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="280" y="133" width="542" height="595" as="geometry" />
+        </mxCell>
+        <mxCell id="tools-head" value="lab-tools  /  配布アカウント" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=21;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="302" y="147" width="480" height="34" as="geometry" />
+        </mxCell>
+        <mxCell id="pipes" value="基盤用・アプリ用の2本で同じ順に環境を昇格" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=14;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="302" y="188" width="480" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="connections" value="CodeConnections" style="rounded=1;fillColor=#FFFFFF;strokeColor=#A4B6CD;fontColor=#172C45;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="312" y="244" width="110" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="pipeline" value="CodePipeline" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codepipeline;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="510" y="239" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="build" value="CodeBuild&lt;br&gt;単体テスト・ビルド" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codebuild;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="685" y="239" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" value="Amazon S3&lt;br&gt;release.json" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.s3;fillColor=#3F8624;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="685" y="371" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="kms" value="AWS KMS&lt;br&gt;カスタマー管理キー" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.key_management_service;fillColor=#DD344C;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="510" y="371" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy" value="CodePipeline&lt;br&gt;CloudFormationアクション" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codepipeline;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="685" y="511" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="check" value="CodeBuild&lt;br&gt;配布後の検証" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codebuild;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="510" y="511" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="approval" value="本番の手動承認" style="rounded=1;fillColor=#FFF4D9;strokeColor=#B77B20;fontColor=#6F4200;fontStyle=1;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="658" y="651" width="101" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="ordering" value="Dev → Staging → 本番承認 → Prod" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=16;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="302" y="652" width="335" height="37" as="geometry" />
+        </mxCell>
+        <mxCell id="account-dev" value="" style="rounded=1;arcSize=10;fillColor=#F5F8FA;strokeColor=#91A4B9;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="929" y="133" width="307" height="188" as="geometry" />
+        </mxCell>
+        <mxCell id="account-label-dev" value="lab-dev" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=19;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="948" y="144" width="160" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy-dev" value="AWS CloudFormation" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="955" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lambda-dev" value="AWS Lambda" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;fillColor=#ED7100;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1056" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="logs-dev" value="CloudWatch Logs" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch;fillColor=#E7157B;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1153" y="190" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="note-dev" value="自動デプロイ・検証" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="949" y="284" width="235" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="workload-dev" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="deploy-dev" target="lambda-dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="log-dev" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="lambda-dev" target="logs-dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-staging" value="" style="rounded=1;arcSize=10;fillColor=#F5F8FA;strokeColor=#91A4B9;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="929" y="336" width="307" height="188" as="geometry" />
+        </mxCell>
+        <mxCell id="account-label-staging" value="lab-staging" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=19;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="948" y="347" width="160" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy-staging" value="AWS CloudFormation" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="955" y="393" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lambda-staging" value="AWS Lambda" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;fillColor=#ED7100;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1056" y="393" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="logs-staging" value="CloudWatch Logs" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch;fillColor=#E7157B;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1153" y="393" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="note-staging" value="自動デプロイ・検証" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="949" y="487" width="235" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="workload-staging" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="deploy-staging" target="lambda-staging">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="log-staging" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="lambda-staging" target="logs-staging">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-prod" value="" style="rounded=1;arcSize=10;fillColor=#FFF8ED;strokeColor=#CA995B;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="929" y="539" width="307" height="188" as="geometry" />
+        </mxCell>
+        <mxCell id="account-label-prod" value="lab-prod" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#172C45;fontSize=19;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="948" y="550" width="160" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="deploy-prod" value="AWS CloudFormation" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#C925D1;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="955" y="596" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="lambda-prod" value="AWS Lambda" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambda;fillColor=#ED7100;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1056" y="596" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="logs-prod" value="CloudWatch Logs" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudwatch;fillColor=#E7157B;strokeColor=#FFFFFF;gradientColor=none;outlineConnect=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;whiteSpace=wrap;fontSize=12;fontColor=#172C45;labelWidth=100;" vertex="1" parent="1">
+          <mxGeometry x="1153" y="596" width="48" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="note-prod" value="手動承認の後に配布" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="949" y="690" width="235" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="workload-prod" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="deploy-prod" target="lambda-prod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="log-prod" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;" edge="1" parent="1" source="lambda-prod" target="logs-prod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="event" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.53;entryX=0;entryY=0.5;" edge="1" parent="1" source="github" target="connections">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="source" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="connections" target="pipeline">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="build-link" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="pipeline" target="build">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="release" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="build" target="s3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="768" y="263" />
+              <mxPoint x="768" y="395" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="encrypt" value="暗号化" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;" edge="1" parent="1" source="kms" target="s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="publish" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;exitX=1;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="s3" target="deploy">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="768" y="395" />
+              <mxPoint x="768" y="535" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="account-publish-dev" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.1;entryX=0;entryY=0.5;" edge="1" parent="1" source="deploy" target="deploy-dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-publish-staging" value="STS AssumeRole" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.45;entryX=0;entryY=0.5;" edge="1" parent="1" source="deploy" target="deploy-staging">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="account-publish-prod" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.85;entryX=0;entryY=0.5;" edge="1" parent="1" source="deploy" target="deploy-prod">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="cross-account-artifact" value="対象ロールがS3/KMSへアクセス" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#4F6680;strokeWidth=1.6;fontColor=#172C45;fontSize=12;labelBackgroundColor=#FFFFFF;dashed=1;exitX=1;exitY=0.18;entryX=0.5;entryY=0;" edge="1" parent="1" source="s3" target="deploy-dev">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="test-details" value="検証専用ロールで対象の&lt;br&gt;Lambda応答・基盤出力を確認" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=13;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="302" y="510" width="190" height="73" as="geometry" />
+        </mxCell>
+        <mxCell id="footer" value="CDK・Terraform・CloudFormationはこの配布基盤を作るための代替手段です。" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#4F6680;fontSize=15;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="35" y="755" width="1120" height="37" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
