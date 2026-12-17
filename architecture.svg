@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="820" viewBox="0 0 1120 820" role="img" aria-labelledby="title">
+<title id="title">AWS CI/CD の4アカウント構成と成果物の受け渡し</title>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#536780"/></marker></defs>
+<rect width="1120" height="820" fill="#f5f7fc"/>
+<g font-family="Hiragino Sans, Yu Gothic, sans-serif" fill="#172d49">
+<text x="38" y="47" font-size="28" font-weight="700" text-anchor="start" fill="#172d49">AWS CI/CD   |   4 アカウントの配布経路</text>
+<text x="1080" y="45" font-size="19" font-weight="700" text-anchor="end" fill="#172d49">GitHub  /  main</text>
+<rect x="38" y="76" width="1044" height="115" rx="12" fill="#183454" stroke="#ccd7e6"/>
+<text x="65" y="112" font-size="24" font-weight="700" text-anchor="start" fill="#fff">demo-tools</text>
+<text x="1055" y="111" font-size="19" font-weight="700" text-anchor="end" fill="#fff">CodePipeline   ×   2     基盤用・アプリ用</text>
+<text x="560" y="160" font-size="20" font-weight="400" text-anchor="middle" fill="#fff">GitHub  →  CodeConnections  →  CodeBuild で単体テスト・ビルド  →  S3 に同じ版を保管</text>
+<path d="M206 191v53" fill="none" stroke="#536780" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="38" y="249" width="336" height="111" rx="12" fill="#fff" stroke="#ccd7e6"/>
+<text x="206" y="282" font-size="22" font-weight="700" text-anchor="middle" fill="#172d49">demo-dev</text>
+<text x="206" y="315" font-size="18" font-weight="700" text-anchor="middle" fill="#006b64">① 自動更新 ＋ 動作確認</text>
+<text x="206" y="342" font-size="16" font-weight="400" text-anchor="middle" fill="#172d49">CloudFormation  →  Lambda / Logs</text>
+<path d="M560 191v53" fill="none" stroke="#536780" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="392" y="249" width="336" height="111" rx="12" fill="#fff" stroke="#ccd7e6"/>
+<text x="560" y="282" font-size="22" font-weight="700" text-anchor="middle" fill="#172d49">demo-staging</text>
+<text x="560" y="315" font-size="18" font-weight="700" text-anchor="middle" fill="#006b64">② 自動更新 ＋ 応答確認</text>
+<text x="560" y="342" font-size="16" font-weight="400" text-anchor="middle" fill="#172d49">CloudFormation  →  Lambda / Logs</text>
+<path d="M914 191v53" fill="none" stroke="#536780" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="746" y="249" width="336" height="111" rx="12" fill="#fff" stroke="#ccd7e6"/>
+<text x="914" y="282" font-size="22" font-weight="700" text-anchor="middle" fill="#172d49">demo-prod</text>
+<text x="914" y="315" font-size="18" font-weight="700" text-anchor="middle" fill="#994906">③ 手動承認後に更新</text>
+<text x="914" y="342" font-size="16" font-weight="400" text-anchor="middle" fill="#172d49">CloudFormation  →  Lambda / Logs</text>
+<text x="560" y="396" font-size="18" font-weight="400" text-anchor="middle" fill="#172d49">Tools から各環境へ直接 AssumeRole。テスト専用 CodeBuild は Dev と Staging のみ。</text>
+<rect x="38" y="423" width="1044" height="171" rx="12" fill="#fff" stroke="#ccd7e6"/>
+<text x="60" y="456" font-size="20" font-weight="700" text-anchor="start" fill="#325fb4">A   現行の実装    /    各環境のロールで成果物を読む</text>
+<text x="1055" y="456" font-size="18" font-weight="700" text-anchor="end" fill="#325fb4">自前の鍵 2 本</text>
+<rect x="58" y="474" width="306" height="80" rx="12" fill="#eef4ff" stroke="none"/>
+<text x="211" y="505" font-size="17" font-weight="700" text-anchor="middle" fill="#172d49">Tools  /  S3</text>
+<text x="211" y="533" font-size="17" font-weight="400" text-anchor="middle" fill="#172d49">カスタマー管理キーで暗号化</text>
+<path d="M367 514h35" fill="none" stroke="#536780" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="407" y="474" width="306" height="80" rx="12" fill="#eef4ff" stroke="none"/>
+<text x="560" y="505" font-size="17" font-weight="700" text-anchor="middle" fill="#172d49">対象環境  /  アクションロール</text>
+<text x="560" y="533" font-size="17" font-weight="400" text-anchor="middle" fill="#172d49">S3 読取 ＋ KMS 復号</text>
+<path d="M716 514h35" fill="none" stroke="#536780" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="756" y="474" width="306" height="80" rx="12" fill="#eef4ff" stroke="none"/>
+<text x="909" y="505" font-size="17" font-weight="700" text-anchor="middle" fill="#172d49">対象環境  /  CloudFormation</text>
+<text x="909" y="533" font-size="17" font-weight="400" text-anchor="middle" fill="#172d49">実行ロールで更新</text>
+<text x="560" y="579" font-size="16" font-weight="400" text-anchor="middle" fill="#172d49">CodePipeline 標準の CloudFormation アクションを使用。配布スクリプトは不要。</text>
+<rect x="38" y="611" width="1044" height="171" rx="12" fill="#fff" stroke="#ccd7e6"/>
+<text x="60" y="644" font-size="20" font-weight="700" text-anchor="start" fill="#006b64">B   検証用の別案    /    Tools 内で成果物を読む</text>
+<text x="1055" y="644" font-size="18" font-weight="700" text-anchor="end" fill="#006b64">自前の鍵 0 本</text>
+<rect x="58" y="662" width="306" height="80" rx="12" fill="#e9f7f3" stroke="none"/>
+<text x="211" y="693" font-size="17" font-weight="700" text-anchor="middle" fill="#172d49">Tools  /  S3</text>
+<text x="211" y="721" font-size="17" font-weight="400" text-anchor="middle" fill="#172d49">AWS 管理キー aws/s3</text>
+<path d="M367 702h35" fill="none" stroke="#536780" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="407" y="662" width="306" height="80" rx="12" fill="#e9f7f3" stroke="none"/>
+<text x="560" y="693" font-size="17" font-weight="700" text-anchor="middle" fill="#172d49">Tools  /  配布用 CodeBuild</text>
+<text x="560" y="721" font-size="17" font-weight="400" text-anchor="middle" fill="#172d49">対象ロールを引き受ける</text>
+<path d="M716 702h35" fill="none" stroke="#536780" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="756" y="662" width="306" height="80" rx="12" fill="#e9f7f3" stroke="none"/>
+<text x="909" y="693" font-size="17" font-weight="700" text-anchor="middle" fill="#172d49">対象環境  /  CloudFormation</text>
+<text x="909" y="721" font-size="17" font-weight="400" text-anchor="middle" fill="#172d49">テンプレート本文で更新</text>
+<text x="560" y="767" font-size="16" font-weight="400" text-anchor="middle" fill="#172d49">別アカウントへの S3 読取許可は不要。配布スクリプトと権限の追加が必要。</text>
+<text x="560" y="808" font-size="16" font-weight="400" text-anchor="middle" fill="#172d49">Sandbox OU 配下。B も AWS KMS を使用。ローカルテストでは AWS リソースを作成しない。</text>
+</g></svg>

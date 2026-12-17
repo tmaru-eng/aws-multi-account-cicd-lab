@@ -1,0 +1,91 @@
+const cdk = require('aws-cdk-lib');
+const { CfnInclude } = require('aws-cdk-lib/cloudformation-include');
+const { CfnPipeline } = require('aws-cdk-lib/aws-codepipeline');
+const path = require('node:path');
+const config = require(path.resolve(process.argv[2]));
+const { region, tools, connection, repositories, dev, staging, prod } = config;
+const artifactEncryption = config.artifact_encryption ?? 'aws-managed';
+if (!['aws-managed', 'customer-managed'].includes(artifactEncryption))
+  throw new Error('Invalid artifact_encryption');
+const customerManaged = artifactEncryption === 'customer-managed';
+const accounts = { dev, staging, prod };
+const ids = [tools, ...Object.values(accounts)];
+if (new Set(ids).size !== 4 || ids.some(id => !/^\d{12}$/.test(id)))
+  throw new Error('Expected four different account IDs');
+const app = new cdk.App();
+function stack(name, account) {
+  return new cdk.Stack(app, name, { env: { account, region } });
+}
+function include(scope, name, parameters) {
+  const template = new CfnInclude(scope, 'Base', {
+    templateFile: path.join(__dirname, '../cloudformation', name + '.yaml'), parameters
+  });
+  const kind = template.getParameter('Kind');
+  kind.default = scope.stackName.split('-')[1];
+  kind.allowedPattern = kind.default;
+  return template;
+}
+for (const kind of ['infra', 'app']) {
+  if (!repositories[kind]) throw new Error('Missing repository ' + kind);
+  delivery(kind, repositories[kind]);
+}
+
+function delivery(kind, repository) {
+  const base = stack('Delivery-' + kind + '-Tools', tools);
+  const resources = include(base, 'tools', {
+    ConnectionArn: connection, ArtifactEncryption: artifactEncryption, DevAccount: dev, StagingAccount: staging, ProdAccount: prod
+  });
+  const pipeline = stack('Delivery-' + kind + '-Pipeline', tools);
+  pipeline.addStackDependency(base);
+  function action(name, category, provider, configuration, props) {
+    return { name, actionTypeId: { category, provider, owner: 'AWS', version: '1' },
+      configuration, runOrder: 1, ...props };
+  }
+  const stages = [
+    { name: 'Source', actions: [action('GitHub', 'Source', 'CodeStarSourceConnection',
+      { ConnectionArn: connection, FullRepositoryId: repository, BranchName: 'main', DetectChanges: 'true' },
+      { namespace: 'Git', outputArtifacts: [{ name: 'Src' }] })] },
+    { name: 'Build', actions: [action('Package', 'Build', 'CodeBuild',
+      { ProjectName: `delivery-${kind}-build` },
+      { inputArtifacts: [{ name: 'Src' }], outputArtifacts: [{ name: 'Release' }] })] }
+  ];
+  for (const [env, account] of Object.entries(accounts)) {
+    const name = env[0].toUpperCase() + env.slice(1);
+    const target = stack('Delivery-' + kind + '-' + name, account);
+    // Supply the tools output at provisioning time. No cross-account Fn::ImportValue.
+    const targetTemplate = include(target, 'target', { ToolsAccount: tools });
+    const environment = targetTemplate.getParameter('Environment');
+    environment.default = env;
+    environment.allowedPattern = env;
+    target.addStackDependency(base);
+    pipeline.addStackDependency(target);
+    const actions = [];
+    if (env === 'prod') actions.push(action('Approve', 'Approval', 'Manual',
+      { CustomData: 'Verify staging for #{Git.CommitId} before approving production.' }));
+    const publishOrder = actions.length + 1;
+    actions.push(customerManaged ? action('Publish', 'Deploy', 'CloudFormation',
+      { ActionMode: 'CREATE_UPDATE', StackName: `delivery-${kind}`,
+        TemplatePath: 'Release::release.json',
+        RoleArn: `arn:aws:iam::${account}:role/delivery-${kind}-cfn-${region}` },
+      { roleArn: `arn:aws:iam::${account}:role/delivery-${kind}-${env}-${region}`,
+        inputArtifacts: [{ name: 'Release' }], runOrder: publishOrder })
+      : action('Publish', 'Build', 'CodeBuild',
+        { ProjectName: `delivery-${kind}-publish`,
+          EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }]) },
+        { inputArtifacts: [{ name: 'Release' }], runOrder: publishOrder }));
+    if (env !== 'prod') {
+      actions.push(action('Verify', 'Test', 'CodeBuild', {
+        ProjectName: `delivery-${kind}-check`,
+        EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }])
+      }, { inputArtifacts: [{ name: 'Release' }], runOrder: 2 }));
+    }
+    stages.push({ name, actions });
+  }
+  new CfnPipeline(pipeline, 'Pipeline', {
+    name: `delivery-${kind}`, pipelineType: 'V2', executionMode: 'QUEUED', stages,
+    roleArn: resources.getResource('PipelineRole').attrArn,
+    artifactStore: { type: 'S3', location: resources.getResource('Artifacts').ref,
+      ...(customerManaged && { encryptionKey: { type: 'KMS', id: resources.getResource('Key').attrArn } }) }
+  });
+}
+app.synth();
