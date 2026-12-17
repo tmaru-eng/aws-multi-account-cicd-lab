@@ -2,6 +2,8 @@
 
 GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した成果物を手動承認後にProdへ配布するサンプルです。CloudFormation・CDK・Terraformの3方式を比較できます。AWSへのデプロイは未検証です。
 
+[AWSへのデプロイ](#awsへのデプロイ) ・ [後片付け（destroy）](#後片付けdestroy)
+
 ![アカウント構成と成果物の経路](architecture.svg)
 
 **[設計書を読む（構成図・比較表・承認と障害時の流れ）](SPEC.md)**
@@ -99,3 +101,216 @@ terraform -chdir=terraform validate
 | 手書き・CDK版の構造テスト | ステージ順、Dev・StagingのVerify、成果物の共用、Prodの承認順、ロール分離を確認 |
 
 Terraformのplan・apply、GitHub接続、AWS上のビルド・権限・実際の承認と更新は未検証。IaCにアカウントや接続、GitHubリポジトリ、承認者の作成は含まない。
+
+## AWSへのデプロイ
+
+**検証専用の4アカウントで、A・B・Cのどれか1方式だけを使います。** 初めてなら、追加のIaCツールが不要で基盤を先に作れるAが簡単です。実行すると課金対象のリソースができます。動作確認をローカルだけで済ませる場合は上のテストで終了してください。
+
+### 1. 準備
+
+- Bash、AWS CLI v2、jqを用意し、以降はリポジトリのルートから同じBashセッションで実行します。各コマンドが失敗したらそこで止めてください。
+- GitHubに基盤用とアプリ用の2リポジトリを用意します。最初に `sample/infra/` の中身を基盤側のmain直下へ置きます。アプリ側の初回pushは基盤の本番承認が終わるまで待ちます。両方ともテストファイルを含めてください。
+- Toolsの同じリージョンでGitHub用CodeConnectionsを作成し、両リポジトリへのアクセスを許可してAVAILABLEを確認します。承認者にはToolsで対象の承認アクションへの `codepipeline:PutApprovalResult` と閲覧権限が必要です。
+- 管理用のAWS CLIプロファイルを4つ用意します。下の設定ファイルにはアカウントID、リージョン、接続ARN、各リポジトリの `owner/repo` を記入します。アクセスキーは書きません。
+
+```bash
+# 初回だけ。コピー後に実値を設定
+if [[ ! -e settings.local.json ]]; then cp example.json settings.local.json; fi
+```
+
+以下は削除時にも使う共通設定です。既存の同名リソースがある場合は作業を中止し、所有者を確認してください。
+
+```bash
+CFG=settings.local.json
+export AWS_REGION="$(jq -er .region "$CFG")"
+export AWS_PAGER=""
+lab_aws() {
+  aws --profile "delivery-$1" --region "$AWS_REGION" "${@:2}"
+}
+lab_check_accounts() {
+  local env expected actual
+  jq -e '[.tools,.dev,.staging,.prod] | unique | length == 4' "$CFG" >/dev/null || return 1
+  for env in tools dev staging prod; do
+    expected=$(jq -er --arg env "$env" '.[$env]' "$CFG") || return 1
+    actual=$(lab_aws "$env" sts get-caller-identity --query Account --output text) || return 1
+    [[ "$actual" == "$expected" ]] || { echo "接続先不一致: $env"; return 1; }
+    echo "$env OK"
+  done
+}
+lab_output() {
+  local value
+  value=$(lab_aws tools cloudformation describe-stacks --stack-name "Delivery-$1-Tools" \
+    --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue | [0]" --output text) || return 1
+  [[ -n "$value" && "$value" != None ]] || return 1
+  echo "$value"
+}
+lab_check_accounts
+```
+
+4件のOKを確認してから進みます。検証中は設定ファイルとTerraformのstateを保持してください。
+
+### 2A. CloudFormation
+
+Toolsの出力を各環境へ渡し、最後にToolsにパイプラインを作ります。初回は `infra` だけ実行します。
+
+```bash
+lab_cfn_deploy() (
+  set -eu
+  kind=$1
+  [[ "$kind" == infra || "$kind" == app ]] || exit 1
+  lab_check_accounts
+  common=("Kind=$kind" "DevAccount=$(jq -r .dev "$CFG")" "StagingAccount=$(jq -r .staging "$CFG")"
+          "ProdAccount=$(jq -r .prod "$CFG")" "ConnectionArn=$(jq -r .connection "$CFG")")
+  lab_aws tools cloudformation deploy --stack-name "Delivery-$kind-Tools" \
+    --template-file cloudformation/tools.yaml --capabilities CAPABILITY_NAMED_IAM \
+    --parameter-overrides "${common[@]}" --no-fail-on-empty-changeset
+  key=$(lab_output "$kind" KeyArn)
+  role=$(lab_output "$kind" RoleArn)
+  bucket=$(lab_output "$kind" ArtifactBucket)
+  for stage in Dev Staging Prod; do
+    env=$(echo "$stage" | tr '[:upper:]' '[:lower:]')
+    lab_aws "$env" cloudformation deploy --stack-name "Delivery-$kind-$stage" \
+      --template-file cloudformation/target.yaml --capabilities CAPABILITY_NAMED_IAM \
+      --parameter-overrides "Kind=$kind" "Environment=$env" "KeyArn=$key" \
+        "ToolsAccount=$(jq -r .tools "$CFG")" --no-fail-on-empty-changeset
+  done
+  lab_aws tools cloudformation deploy --stack-name "Delivery-$kind-Pipeline" \
+    --template-file cloudformation/pipeline.yaml --no-fail-on-empty-changeset \
+    --parameter-overrides "${common[@]}" "KeyArn=$key" "RoleArn=$role" \
+      "ArtifactBucket=$bucket" "Repository=$(jq -r ".repositories.$kind" "$CFG")"
+)
+lab_cfn_deploy infra
+```
+
+次は「3. 動作確認」へ進みます。アプリ側は同じ関数で `lab_cfn_deploy app` を実行します。
+
+### 2B. CDK
+
+Node.js、npm、CDK v2 CLIを用意します。各環境が未bootstrapの場合のみ、各プロファイルで `cdk bootstrap aws://ACCOUNT_ID/REGION --profile delivery-dev` のように対象を置き換えて実行します。既存の共有bootstrapは変更しません。
+
+```bash
+npm install --prefix cdk
+CDK_APP="node cdk/app.js $CFG"
+cdk list --app "$CDK_APP"
+lab_cdk_deploy() (
+  set -eu
+  kind=$1
+  [[ "$kind" == infra || "$kind" == app ]] || exit 1
+  lab_check_accounts
+  cdk deploy --app "$CDK_APP" --profile delivery-tools --exclusively "Delivery-$kind-Tools"
+  key=$(lab_output "$kind" KeyArn)
+  for stage in Dev Staging Prod; do
+    env=$(echo "$stage" | tr '[:upper:]' '[:lower:]')
+    cdk deploy --app "$CDK_APP" --profile "delivery-$env" --exclusively \
+      "Delivery-$kind-$stage" --parameters "Delivery-$kind-$stage:KeyArn=$key"
+  done
+  cdk deploy --app "$CDK_APP" --profile delivery-tools --exclusively "Delivery-$kind-Pipeline"
+)
+lab_cdk_deploy infra
+```
+
+各スタックの差分とIAM変更を確認します。次は「3. 動作確認」へ進み、アプリ側では `lab_cdk_deploy app` を実行します。
+
+### 2C. Terraform
+
+Terraform 1.5以上を使います。ローカル検証で設定した一時的なTF_DATA_DIRを解除します。初回はローカルstateを使用する例です。既存のstateや別のworkspaceがある場合は混在させないでください。
+
+```bash
+unset TF_DATA_DIR
+lab_check_accounts
+jq '{settings: .}' "$CFG" > terraform/lab.auto.tfvars.json
+terraform -chdir=terraform init
+terraform -chdir=terraform plan -out=deploy.tfplan
+# 4アカウントの対象と変更内容を確認してから適用
+terraform -chdir=terraform apply deploy.tfplan
+```
+
+この方式では両方のパイプラインを同時に作ります。アプリrepoにmainがまだないと、初回のSourceは失敗し得ます。基盤の完了後にアプリをpushし、必要ならToolsから変更のリリースを実行します。設定を変えた場合は変数ファイルも再生成し、新しくplanを作ります。
+
+### 3. 動作確認
+
+1. ToolsのCodePipelineで `delivery-infra` を開き、Source → Build → Dev → Staging の成功を確認。Dev・StagingではPublishの後にVerifyが走ります。
+2. ProdのApproveでコミットと検証結果を確認して承認。3環境で `delivery-infra` の出力に `DeliveryLogGroup` があることを確認します。
+3. `sample/app/` の中身をアプリrepoのmain直下へpush。A・Bでは上記のapp用コマンドを実行し、Cでは既存パイプラインを確認します。
+4. `delivery-app` のDevとStagingでLambdaの確認が成功し、Prodで停止することを確認。承認後にProdの関数が更新されます。却下の試験ではProdを更新せずに停止します。
+
+```bash
+for kind in infra app; do
+  lab_aws tools codepipeline get-pipeline-state --name "delivery-$kind" \
+    --query 'stageStates[].[stageName,latestExecution.status]' --output table
+done
+```
+
+## 後片付け（destroy）
+
+**この手順は検証データを削除します。** サンプル専用の環境だけが対象です。共有リソース、AWSアカウント、OUは対象外です。別セッションでは「1. 準備」の共通設定を再実行し、CDKではCDK_APPも再設定します。
+
+### 1. 更新を止め、保持リソースを記録
+
+両repoへのpushを止め、Toolsで両パイプラインの実行中・待機中の処理がないことを確認します。承認待ちは却下し、進行中のCloudFormation更新は完了を待ちます。必要なログや成果物を事前に退避し、次の出力を安全な場所に控えます。
+
+```bash
+lab_check_accounts
+for kind in app infra; do
+  lab_output "$kind" ArtifactBucket
+  lab_output "$kind" KeyArn
+done
+```
+
+### 2. 各環境のアプリ → ログ基盤を削除（全方式共通）
+
+パイプラインが作ったスタックはCDKやTerraformの管理対象外です。Lambdaがログ基盤のExportを参照しているのでアプリから消します。スタックが存在しない場合は該当行を省きます。アクセス拒否や削除失敗は解決してから続けてください。
+
+```bash
+lab_delete_stack() {
+  lab_aws "$1" cloudformation delete-stack --stack-name "$2" &&
+    lab_aws "$1" cloudformation wait stack-delete-complete --stack-name "$2"
+}
+# devで確認後、staging、prodでも対象を確認して繰り返す
+env=dev
+lab_aws "$env" cloudformation describe-stacks --stack-name delivery-app
+lab_delete_stack "$env" delivery-app
+lab_delete_stack "$env" delivery-infra
+```
+
+### 3. 配布基盤を削除（構築した方式だけ）
+
+各環境で上記の削除が完了してから進みます。実行ロールを先に消すと、ワークロードの削除に失敗する場合があります。
+
+**A. CloudFormation** — 手順2の関数を使います。
+
+```bash
+kind=app  # 完了後に infra に変更して同じ順で実行
+lab_delete_stack tools "Delivery-$kind-Pipeline"
+lab_delete_stack dev "Delivery-$kind-Dev"
+lab_delete_stack staging "Delivery-$kind-Staging"
+lab_delete_stack prod "Delivery-$kind-Prod"
+lab_delete_stack tools "Delivery-$kind-Tools"
+```
+
+**B. CDK** — パイプラインを先に削除し、Toolsの出力への参照を解除します。確認画面でアカウントと対象名を照合してください。
+
+```bash
+kind=app  # 完了後に infra に変更して同じ順で実行
+cdk destroy --app "$CDK_APP" --profile delivery-tools --exclusively "Delivery-$kind-Pipeline"
+cdk destroy --app "$CDK_APP" --profile delivery-dev --exclusively "Delivery-$kind-Dev"
+cdk destroy --app "$CDK_APP" --profile delivery-staging --exclusively "Delivery-$kind-Staging"
+cdk destroy --app "$CDK_APP" --profile delivery-prod --exclusively "Delivery-$kind-Prod"
+cdk destroy --app "$CDK_APP" --profile delivery-tools --exclusively "Delivery-$kind-Tools"
+```
+
+**C. Terraform** — 適用時のstate・プロファイル・変数ファイルを使います。削除対象がこの検証のものだけであることを確認します。
+
+```bash
+terraform -chdir=terraform state list
+terraform -chdir=terraform plan -destroy -out=destroy.tfplan
+# 削除計画を確認し、問題がなければその計画を実行
+terraform -chdir=terraform apply destroy.tfplan
+terraform -chdir=terraform state list
+```
+
+### 4. 残るリソースと課金を確認
+
+- **成果物S3** と **KMSキー** は [Retain](cloudformation/tools.yaml) 指定です。検証専用で不要なら、ToolsのS3コンソールで控えたバケットを選び、[全バージョンと削除マーカーを含めて空にしてから削除](https://docs.aws.amazon.com/AmazonS3/latest/userguide/empty-bucket.html)します。残す場合は同名の再作成に注意します。
+- KMSはほかの暗号化データで使っていないことを確認し、控えたキーARNと照合してから、ToolsのKMSコンソールで[キーの削除を予約](https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys.html)します。削除待ちの間も復号できなくなります。
+- CloudWatch Logsの `/aws/codebuild/delivery-*`、専用のCodeConnections、GitHubのサンプルrepoも確認します。共有接続やCDKToolkitは削除しません。手元のplan・state・変数ファイルには実値が入るため公開しないでください。
