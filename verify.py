@@ -47,12 +47,24 @@ def check(props):
         assert action['RoleArn'] != action['Configuration']['RoleArn']
 
 
+def check_cleanup(items):
+    for name in ('Artifacts', 'Key'):
+        assert items[name]['DeletionPolicy'] == items[name]['UpdateReplacePolicy'] == 'Delete'
+    assert items['Key']['Properties']['PendingWindowInDays'] == 7
+    assert items['EmptyArtifacts']['Properties']['Bucket'] in ('Artifacts', {'Ref': 'Artifacts'})
+    assert items['CleanupFunction']['Properties']['Timeout'] < items['EmptyArtifacts']['Properties']['ServiceTimeout']
+    for name in ('BuildLogs', 'CheckLogs', 'CleanupLogs'):
+        assert items[name].get('DeletionPolicy', 'Delete') == 'Delete'
+
+
+check_cleanup(resources('cloudformation/tools.yaml'))
 check(resources('cloudformation/pipeline.yaml')['Pipeline']['Properties'])
 spec = resources('cloudformation/tools.yaml')['Build']['Properties']['Source']['BuildSpec']
 command, = yaml.safe_load(spec)['phases']['build']['commands']
 for kind in ('infra', 'app'):
     props = resources(templates / f'Delivery-{kind}-Pipeline.template.json')['Pipeline']['Properties']
     check(props)
+    check_cleanup(resources(templates / f'Delivery-{kind}-Tools.template.json'))
     directory = scratch / kind
     shutil.copytree(Path('sample') / kind, directory, dirs_exist_ok=True)
     subprocess.run(['sh', '-ec', command], cwd=directory, env=dict(os.environ, KIND=kind), check=True)

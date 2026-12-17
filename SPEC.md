@@ -43,7 +43,7 @@
 | B　配布処理をToolsで実行 | Toolsの配布専用CodeBuild | AWS管理キーの保管料なし | 別案。追加の実行料金とスクリプト保守が必要 |
 | ローカル | 手元のPython | AWS利用料ゼロ | 実装済み。実際のIAMと疎通は対象外 |
 
-**Aのままなら** [AWSのクロスアカウント手順](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)に従い、Toolsでカスタマー管理キーを使う。既存の2本は基盤とアプリを分離する設計判断。単にEncryptionKeyを消すだけではクロスアカウントの復号は成立しない。短期間だけなら、月額を30日で割った概算で2本・24時間の基本料は約0.07米ドル。Retain設定で残った鍵や他サービスの料金は別。
+**Aのままなら** [AWSのクロスアカウント手順](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)に従い、Toolsでカスタマー管理キーを使う。既存の2本は基盤とアプリを分離する設計判断。単にEncryptionKeyを消すだけではクロスアカウントの復号は成立しない。短期間だけなら、月額を30日で割った概算で2本・24時間の基本料は約0.07米ドル。他サービスの料金は別。
 
 **Bに変えるなら** [CodePipelineの標準暗号化](https://docs.aws.amazon.com/codepipeline/latest/userguide/S3-artifact-encryption.html)でAWS管理キーの `aws/s3` を使う。KMSの利用は続く。ToolsでReleaseを読み込んでから、専用の配布処理が環境ごとのロールを引き受けてCloudFormationの[TemplateBody](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_CreateStack.html)を渡す。本文は51,200バイトまで。現在のインラインLambdaのような小さな例向け。変更なし・更新失敗・完了待ちの実装も必要。テスト用と配布用の権限は分離し、Prod用の配布処理は必ず承認後に開始する。
 
@@ -139,7 +139,7 @@ flowchart TB
 
 実機に進む場合は、まず1回の変更を流し、不要なpushを避ける。単体テストは既存のビルドに含め、追加の小型CodeBuild実行は1系統の正常な実行につきDev・Stagingの計2回、タイムアウトは各5分。常駐テストサーバーやNAT Gatewayは設けない。
 
-現構成の[カスタマーマネージドKMSキー](https://aws.amazon.com/kms/pricing/)は2本で通常の基本料金が計約2米ドル/月（時間按分、リクエスト・ローテーション分は別）。[CodePipeline V2](https://aws.amazon.com/codepipeline/pricing/)は対象アクション実行分あたり0.002米ドル。[CodeBuild](https://aws.amazon.com/codebuild/pricing/)の実行、S3、ログ、Lambda等の料金も確認する。無料枠は前提にしない。S3と鍵はRetain指定のため、検証終了後にスタックだけ削除しても残る。必要な成果物の保全と鍵の利用先確認を済ませてから整理する。
+現構成の[カスタマーマネージドKMSキー](https://aws.amazon.com/kms/pricing/)は2本で通常の基本料金が計約2米ドル/月（時間按分、リクエスト・ローテーション分は別）。[CodePipeline V2](https://aws.amazon.com/codepipeline/pricing/)は対象アクション実行分あたり0.002米ドル。[CodeBuild](https://aws.amazon.com/codebuild/pricing/)の実行、S3、ログ、Lambda等の料金も確認する。無料枠は前提にしない。Toolsスタックの削除時に専用Lambdaが成果物バケットの全バージョンと削除マーカーを削除し、CloudFormationが空バケットと専用ログを削除する。KMSキーは7日の削除待ちに入る。必要な成果物は事前に退避する。
 
 ### 承認待ちの扱い
 
@@ -162,4 +162,4 @@ Toolsのパイプラインロール → 各環境のアクションロール →
 - これは見本。承認の対象は2本のパイプラインからの更新。管理者による直接更新や配布基盤の変更まで防ぐには、IAM・SCP・監査ログと緊急時の手順を別途設計する。
 - サンプルの応答確認を業務シナリオに拡張し、コミットID別の証跡と承認通知を残す。基盤変更ではChange Setの差分を承認前に見せる。
 - 更新失敗時はCloudFormationイベントとロールバック状態を確認。動作不良時は既知の正常版へ戻すPRを作り、再度承認を通す。即時切り戻しが必要ならLambdaのバージョンとエイリアスを導入する。
-- 実機では接続、S3・KMS、AssumeRole、PassRole、却下時に本番が不変であること、後続実行との順序を検証する。成果物バケットと鍵は削除時にも保持されるので、保管期限と費用も決める。
+- 実機では接続、S3・KMS、AssumeRole、PassRole、却下時に本番が不変であること、後続実行との順序を検証する。検証専用の自動削除設定を本番へ転用する前に、証跡・成果物・鍵の保管要件を決める。

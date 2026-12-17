@@ -44,7 +44,7 @@ sequenceDiagram
 ```
 
 1. 開発者がpushする先はGitHub。対象repoのmainが更新されると、Toolsの[Sourceアクション](cloudformation/pipeline.yaml#L25-L35)がソースを取得する。各環境にGitHub接続を用意する必要はない。
-2. [CodeBuild](cloudformation/tools.yaml#L104-L138)は単体テストに合格したらJSONを読み、アプリならPythonを構文検査してLambdaのコードをテンプレート内に埋め込む。基盤ならロググループの種別を検査する。出力はCloudFormationテンプレート1ファイル。ビルド用CodeBuildのロールには各環境へのAssumeRoleを付与していない。
+2. [CodeBuild](cloudformation/tools.yaml#L105-L140)は単体テストに合格したらJSONを読み、アプリならPythonを構文検査してLambdaのコードをテンプレート内に埋め込む。基盤ならロググループの種別を検査する。出力はCloudFormationテンプレート1ファイル。ビルド用CodeBuildのロールには各環境へのAssumeRoleを付与していない。
 3. **DevとStagingでは、それぞれCodePipelineのDeployアクションがCloudFormationを呼ぶ。** `CREATE_UPDATE` はスタックがなければ作成し、あれば更新する。各環境の `delivery-app` スタックが `delivery-hello` を管理する。Devが失敗したらStagingには進まない。
 4. Prodステージ内で承認が先、更新が後。承認者はToolsのCodePipelineで判断する。承認者自身のAWS権限でLambdaを更新する仕組みではない。承認通知は未設定。
 
@@ -83,8 +83,8 @@ flowchart TD
   L -->|"6. 呼び出し時に使用"| R
 ```
 
-- **1　アカウント境界を越える。** [Toolsの許可](cloudformation/tools.yaml#L139-L159)と[Devの信頼ポリシー](cloudformation/target.yaml#L69-L82)の両方が必要。Dev側はToolsのアカウントを指定し、さらに `aws:PrincipalArn` で対象パイプラインロールに限定する。STSの一時認証情報を使うため、Devの長期アクセスキーをToolsに保存しない。
-- **2　成果物を読む。** [Dev側のIAM許可](cloudformation/target.yaml#L84-L94)に加え、[Tools側のバケットポリシーとKMSキーポリシー](cloudformation/tools.yaml#L12-L77)も確認する。クロスアカウントの読取には両側の設定が関わる。CloudFormationには署名付きURLでテンプレートが渡るため、このテンプレート取得用のS3権限はアクションロールが持つ。
+- **1　アカウント境界を越える。** [Toolsの許可](cloudformation/tools.yaml#L141-L161)と[Devの信頼ポリシー](cloudformation/target.yaml#L69-L82)の両方が必要。Dev側はToolsのアカウントを指定し、さらに `aws:PrincipalArn` で対象パイプラインロールに限定する。STSの一時認証情報を使うため、Devの長期アクセスキーをToolsに保存しない。
+- **2　成果物を読む。** [Dev側のIAM許可](cloudformation/target.yaml#L84-L94)に加え、[Tools側のバケットポリシーとKMSキーポリシー](cloudformation/tools.yaml#L12-L78)も確認する。クロスアカウントの読取には両側の設定が関わる。CloudFormationには署名付きURLでテンプレートが渡るため、このテンプレート取得用のS3権限はアクションロールが持つ。
 - **3〜4　同じDev内で実行権限を渡す。** `iam:PassRole` はサービスにロールを指定するための許可。アクションロールは自分でExecutionに切り替えず、CloudFormationがExecutionを引き受ける。これが[アクション直下のRoleArnとConfiguration.RoleArn](cloudformation/pipeline.yaml#L48-L53)を別々に指定する理由。
 - **5〜6　関数を更新する権限と動かす権限を分ける。** [Execution](cloudformation/target.yaml#L34-L67)は関数を更新し、Lambdaに[Runtime](cloudformation/target.yaml#L15-L33)を渡す。Runtimeはログ出力用。関数を更新しただけではハンドラーは実行されない。
 
@@ -92,12 +92,12 @@ flowchart TD
 
 ## 3. デプロイ後のテスト
 
-[各環境のVerify](cloudformation/pipeline.yaml#L55-L80)はToolsのCodeBuildをTestアクションとして起動する。入力はRelease。テスト手順は[Toolsの固定buildspec](cloudformation/tools.yaml#L210-L270)に置き、ソース側のテストコードは権限の違う通常のビルドでのみ実行する。
+[各環境のVerify](cloudformation/pipeline.yaml#L55-L80)はToolsのCodeBuildをTestアクションとして起動する。入力はRelease。テスト手順は[Toolsの固定buildspec](cloudformation/tools.yaml#L212-L273)に置き、ソース側のテストコードは権限の違う通常のビルドでのみ実行する。
 
 | ロール | 使う場所 | 権限 |
 |---|---|---|
 | BuildRole | Toolsのビルド | 単体テスト・成果物作成。環境ロールの引受なし |
-| [CheckRole](cloudformation/tools.yaml#L175-L209) | Toolsのテスト | 成果物読取、復号、ログ出力、同系統のDevとStagingのCheckTarget引受 |
+| [CheckRole](cloudformation/tools.yaml#L177-L211) | Toolsのテスト | 成果物読取、復号、ログ出力、同系統のDevとStagingのCheckTarget引受 |
 | [CheckTarget](cloudformation/target.yaml#L102-L129) | DevまたはStaging | appはdelivery-helloのInvokeFunctionのみ。infraはdelivery-infraのDescribeStacksのみ |
 
 例えばアプリのDev確認では、Toolsの delivery-app-check-ap-northeast-1 がDevの delivery-app-check-dev-ap-northeast-1 を引き受ける。Stagingでは対象のアカウントIDとロール名が変わる。専用プロジェクトを共有するので、ToolsのCheckRoleは両方のテスト先にアクセスできる。Prodはロール作成条件、引受許可、テストコードの3か所で対象外にしている。

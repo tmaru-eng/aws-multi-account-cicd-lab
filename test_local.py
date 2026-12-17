@@ -17,6 +17,72 @@ exec(textwrap.dedent(script), namespace)
 check = namespace["check"]
 
 
+class CleanupTest(unittest.TestCase):
+    def setUp(self):
+        self.sdk = Mock()
+        self.s3 = self.sdk.client.return_value
+        self.s3.exceptions.NoSuchBucket = type("NoSuchBucket", (Exception,), {})
+        self.response = Mock(SUCCESS="SUCCESS", FAILED="FAILED")
+        code = source.split("        ZipFile: |\n", 1)[1].split("\n  EmptyArtifacts:", 1)[0]
+        module = {}
+        with patch.dict(sys.modules, boto3=self.sdk, cfnresponse=self.response):
+            exec(textwrap.dedent(code), module)
+        self.handler = module["handler"]
+        self.event = dict(StackId="stack", ResourceProperties={"Bucket": "lab"},
+                          PhysicalResourceId="lab", RequestType="Delete")
+        self.context = Mock()
+        self.context.get_remaining_time_in_millis.return_value = 60000
+        env = patch.dict(os.environ, BUCKET="lab", OWNER="111111111111", STACK="stack", clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+
+    def run_handler(self, expected="SUCCESS"):
+        self.response.reset_mock()
+        with patch("builtins.print"):
+            self.handler(self.event, self.context)
+        self.response.send.assert_called_once_with(self.event, self.context, expected, {}, "lab")
+
+    def test_no_cleanup_during_create_or_update(self):
+        for operation in ("Create", "Update"):
+            self.event["RequestType"] = operation
+            self.run_handler()
+        self.sdk.client.assert_not_called()
+
+    def test_reject_other_target(self):
+        for field, value in (("StackId", "other"), ("PhysicalResourceId", "other"),
+                             ("ResourceProperties", {"Bucket": "other"})):
+            with patch.dict(self.event, {field: value}):
+                self.run_handler("FAILED")
+        self.sdk.client.assert_not_called()
+
+    def test_versions_markers_and_multiple_batches(self):
+        versions = [dict(Key="a", VersionId=str(i)) for i in range(1000)]
+        marker = dict(Key="a", VersionId="marker")
+        self.s3.list_object_versions.side_effect = [
+            {"Versions": versions, "IsTruncated": True}, {"DeleteMarkers": [marker]}, {}]
+        self.s3.delete_objects.return_value = {}
+        self.run_handler()
+        self.assertEqual(self.s3.delete_objects.call_count, 2)
+        for call, batch in zip(self.s3.delete_objects.call_args_list, [versions, [marker]]):
+            self.assertEqual(call.kwargs, dict(Bucket="lab", ExpectedBucketOwner="111111111111",
+                                               Delete=dict(Objects=batch, Quiet=True)))
+
+    def test_partial_failure(self):
+        self.s3.list_object_versions.return_value = {"Versions": [dict(Key="a", VersionId="1")]}
+        self.s3.delete_objects.return_value = {"Errors": [{"Code": "AccessDenied"}]}
+        self.run_handler("FAILED")
+
+    def test_missing_bucket(self):
+        self.s3.list_object_versions.side_effect = self.s3.exceptions.NoSuchBucket()
+        self.run_handler()
+        self.s3.delete_objects.assert_not_called()
+
+    def test_timeout(self):
+        self.context.get_remaining_time_in_millis.return_value = 20000
+        self.run_handler("FAILED")
+        self.s3.delete_objects.assert_not_called()
+
+
 class PostDeploy(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, {"AWS_REGION": "ap-northeast-1",

@@ -15,9 +15,10 @@ Parameters:
 Resources:
   Key:
     Type: AWS::KMS::Key
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
+      PendingWindowInDays: 7
       EnableKeyRotation: true
       KeyPolicy:
         Version: '2012-10-17'
@@ -43,8 +44,8 @@ Resources:
             Resource: '*'
   Artifacts:
     Type: AWS::S3::Bucket
-    DeletionPolicy: Retain
-    UpdateReplacePolicy: Retain
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
     Properties:
       BucketName: !Sub 'delivery-${Kind}-artifacts-${AWS::AccountId}-${AWS::Region}'
       BucketEncryption:
@@ -103,6 +104,7 @@ Resources:
                 Resource: !GetAtt Key.Arn
   Build:
     Type: AWS::CodeBuild::Project
+    DependsOn: BuildLogs
     Properties:
       Name: !Sub 'delivery-${Kind}-build'
       ServiceRole: !GetAtt BuildRole.Arn
@@ -209,6 +211,7 @@ Resources:
                 Resource: !GetAtt Key.Arn
   Check:
     Type: AWS::CodeBuild::Project
+    DependsOn: CheckLogs
     Properties:
       Name: !Sub 'delivery-${Kind}-check'
       ServiceRole: !GetAtt CheckRole.Arn
@@ -268,6 +271,104 @@ Resources:
                   if __name__ == '__main__':
                       check(os.environ['KIND'], os.environ['STAGE'], aws)
                   CHECK
+  CleanupLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/delivery-${Kind}-cleanup'
+      RetentionInDays: 7
+  CleanupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: EmptyLabArtifacts
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucketVersions
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [s3:DeleteObject, s3:DeleteObjectVersion]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt CleanupLogs.Arn
+  CleanupFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'delivery-${Kind}-cleanup'
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 300
+      Role: !GetAtt CleanupRole.Arn
+      Environment:
+        Variables:
+          BUCKET: !Ref Artifacts
+          OWNER: !Ref AWS::AccountId
+          STACK: !Ref AWS::StackId
+      Code:
+        ZipFile: |
+          import os
+          import boto3
+          import cfnresponse
+
+          def empty(s3, bucket, owner, context):
+              target = dict(Bucket=bucket, ExpectedBucketOwner=owner)
+              # Re-read the first page after every batch, including delete markers.
+              while context.get_remaining_time_in_millis() > 30000:
+                  page = s3.list_object_versions(**target, MaxKeys=1000)
+                  batch = [dict(Key=item['Key'], VersionId=item['VersionId'])
+                           for group in ('Versions', 'DeleteMarkers')
+                           for item in page.get(group, [])]
+                  if not batch:
+                      return
+                  result = s3.delete_objects(**target, Delete=dict(Objects=batch, Quiet=True))
+                  if result.get('Errors'):
+                      raise RuntimeError('S3 returned partial deletion errors')
+              raise TimeoutError('Retry stack deletion to finish emptying the lab bucket')
+
+          def handler(event, context):
+              bucket = os.environ['BUCKET']
+              status = cfnresponse.SUCCESS
+              try:
+                  if (event['StackId'] != os.environ['STACK'] or
+                      event['ResourceProperties']['Bucket'] != bucket):
+                      raise ValueError('Unexpected cleanup target')
+                  if event['RequestType'] == 'Delete':
+                      if event['PhysicalResourceId'] != bucket:
+                          raise ValueError('Unexpected physical resource')
+                      s3 = boto3.client('s3')
+                      try:
+                          empty(s3, bucket, os.environ['OWNER'], context)
+                      except s3.exceptions.NoSuchBucket:
+                          pass
+              except Exception as error:
+                  print('Artifact cleanup failed:', type(error).__name__)
+                  status = cfnresponse.FAILED
+              cfnresponse.send(event, context, status, {}, bucket)
+  EmptyArtifacts:
+    Type: Custom::EmptyLabArtifacts
+    DependsOn: Readers
+    Properties:
+      ServiceToken: !GetAtt CleanupFunction.Arn
+      ServiceTimeout: 360
+      Bucket: !Ref Artifacts
+  BuildLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/delivery-${Kind}-build'
+      RetentionInDays: 7
+  CheckLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/delivery-${Kind}-check'
+      RetentionInDays: 7
 Outputs:
   KeyArn:
     Value: !GetAtt Key.Arn

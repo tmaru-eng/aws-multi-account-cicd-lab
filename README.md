@@ -4,6 +4,9 @@ GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した�
 
 [AWSへのデプロイ](#awsへのデプロイ) ・ [後片付け（destroy）](#後片付けdestroy)
 
+> [!WARNING]
+> 検証専用です。Toolsスタックを削除すると、成果物バケットの全バージョン・削除マーカーと専用ログを削除し、KMSキーの削除を予約します。共有データは置かないでください。
+
 ![アカウント構成と成果物の経路](architecture.svg)
 
 **[設計書を読む（構成図・比較表・承認と障害時の流れ）](SPEC.md)**
@@ -22,7 +25,7 @@ GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した�
 python3 -B test_local.py
 ```
 
-アプリ2件と基盤1件の単体テスト、デプロイ後の判定7件を実行する。3つのテスト群がすべてOKなら成功。後者は本番指定の拒否、異常応答による停止も確認する。実際のAWS呼び出しはモックに置き換えるため、IAMや実環境の疎通確認にはならない。[テスト設計と費用](SPEC.md#テストの実行場所と停止条件)を参照。
+アプリ2件と基盤1件の単体テスト、デプロイ後の判定7件、削除処理6件の計16件を実行する。3つのテスト群がすべてOKなら成功。本番指定の拒否、異常応答による停止、削除時の対象チェックも確認する。実際のAWS呼び出しはモックに置き換えるため、IAMや実環境の疎通確認にはならない。[テスト設計と費用](SPEC.md#テストの実行場所と停止条件)を参照。
 
 ### AWS Emulatorで確認できる範囲
 
@@ -48,6 +51,8 @@ aws-multi-account-cicd-lab/
 ├── sample/
 │   ├── infra/            基盤repoの中身。ログ基盤と単体テスト
 │   └── app/              アプリrepoの中身。関数、テンプレート、単体テスト
+├── scripts/cleanup.py    検証環境の削除対象確認・一括削除
+├── test_cleanup.py       削除スクリプトのオフラインテスト
 ├── test_local.py         AWSを使わないテスト
 └── verify.py             ローカルの構造検査とサンプル実行
 ```
@@ -96,7 +101,7 @@ terraform -chdir=terraform validate
 | CDK 2.279.0で合成 | 2系統×5スタック |
 | cfn-lint 1.63.0 | 手書き3、合成10、生成成果物2が通過 |
 | Terraform 1.5.7 / AWS provider 6.75.0 | fmt -check、validate成功 |
-| Python標準ライブラリのみ | 単体3件・デプロイ後の判定7件が成功 |
+| Python標準ライブラリのみ | 単体3件・デプロイ後の判定7件・削除処理6件が成功 |
 | CodeBuildのbuildコマンドをローカル実行 | 2系統でrelease.json生成。組み込んだLambdaは200と Hello from Lambda を返した |
 | 手書き・CDK版の構造テスト | ステージ順、Dev・StagingのVerify、成果物の共用、Prodの承認順、ロール分離を確認 |
 
@@ -245,7 +250,30 @@ done
 
 **この手順は検証データを削除します。** サンプル専用の環境だけが対象です。共有リソース、AWSアカウント、OUは対象外です。別セッションでは「1. 準備」の共通設定を再実行し、CDKではCDK_APPも再設定します。
 
-### 1. 更新を止め、保持リソースを記録
+### 一括で片付ける場合（推奨）
+
+[cleanup.py](scripts/cleanup.py) はPython 3.9以上とAWS CLI v2を使います。リポジトリ直下の `settings.local.json` とデプロイ時の4プロファイルを用意します。両方のrepoへのpushを止め、実行中の処理が終わるまで待ち、承認待ちは却下してください。消したくないログや成果物は先に退避します。
+
+構築した方式に合う方を1つだけ実行してください。最初は読み取り専用で、接続先、スタックID、バケット名、KMSキーIDなどを表示します。
+
+```sh
+# CloudFormation または CDK
+python3 scripts/cleanup.py stacks
+
+# Terraform の場合はこちら
+python3 scripts/cleanup.py terraform
+```
+
+一覧を確認して削除する場合だけ、同じコマンドに `--execute` を付けます。例は `python3 scripts/cleanup.py stacks --execute` です。表示された `DELETE <ToolsアカウントID>` を入力するまで削除は始まりません。
+
+- **CloudFormation / CDK** は両方式ともCloudFormation APIで対象のスタックIDを指定して削除します。CDKToolkitは対象外です。
+- **Terraform** は適用時のstate・変数ファイル・初期化済みの作業ディレクトリを使います。TF_DATA_DIRを解除してください。実行モードでは確認前に削除計画を生成し、対象ARNと操作が一致した場合のみ承認後に適用します。計画は一時ファイルです。
+- アプリ → ログ基盤 → 配布基盤の順に片付けます。成功したら手順4に進みます。**手順1〜3の重複実行は不要です。**
+- 旧テンプレート、想定外のリソース、接続先の不一致、処理中のパイプラインなどを検出すると停止します。削除途中の失敗は元に戻りません。スタックイベントと残存リソースを確認し、必要に応じて以下の手動手順を使います。実行中に新たなpushが入らないようにしてください。
+
+スクリプト自体のテストは `python3 -B test_cleanup.py` で実行できます。AWSに接続せず、疑似応答で対象の照合と削除順序を確認します。実環境での削除は未検証です。
+
+### 1. 手動の場合は更新を止め、削除対象を記録
 
 両repoへのpushを止め、Toolsで両パイプラインの実行中・待機中の処理がないことを確認します。承認待ちは却下し、進行中のCloudFormation更新は完了を待ちます。必要なログや成果物を事前に退避し、次の出力を安全な場所に控えます。
 
@@ -309,8 +337,18 @@ terraform -chdir=terraform apply destroy.tfplan
 terraform -chdir=terraform state list
 ```
 
-### 4. 残るリソースと課金を確認
+### 4. 自動削除の結果を確認
 
-- **成果物S3** と **KMSキー** は [Retain](cloudformation/tools.yaml) 指定です。検証専用で不要なら、ToolsのS3コンソールで控えたバケットを選び、[全バージョンと削除マーカーを含めて空にしてから削除](https://docs.aws.amazon.com/AmazonS3/latest/userguide/empty-bucket.html)します。残す場合は同名の再作成に注意します。
-- KMSはほかの暗号化データで使っていないことを確認し、控えたキーARNと照合してから、ToolsのKMSコンソールで[キーの削除を予約](https://docs.aws.amazon.com/kms/latest/developerguide/deleting-keys.html)します。削除待ちの間も復号できなくなります。
-- CloudWatch Logsの `/aws/codebuild/delivery-*`、専用のCodeConnections、GitHubのサンプルrepoも確認します。共有接続やCDKToolkitは削除しません。手元のplan・state・変数ファイルには実値が入るため公開しないでください。
+3方式とも [Toolsテンプレート](cloudformation/tools.yaml) を共有します。手順2のワークロード削除は引き続き必要です。
+
+| 対象 | Toolsスタック削除時の動作 | 確認先 |
+|---|---|---|
+| 成果物S3 | 専用Lambdaが現行・過去バージョンと削除マーカーを空にし、CloudFormationがバケットを削除 | ToolsのS3で控えたバケット名がないこと |
+| KMS | [PendingWindowInDays](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-kms-key.html) を7日に設定。削除待ち中は復号不可 | ToolsのKMSで控えたキーが PendingDeletion になり、削除予定日が表示されること |
+| ビルド・テスト・削除処理のログ | 専用ロググループも削除。稼働中の保持期間は7日 | ToolsのCloudWatch Logs |
+
+**削除失敗時** はスタックイベントと削除用Lambdaのログを確認します。停止中の書き込みが再開していないか、権限不足やオブジェクトロックがないかを確認し、原因を解消してから削除を再試行します。大量のバージョンがあり処理時間を超えた場合も、残った分から再試行できます。KMSの削除予約にはスタック操作主体の `kms:ScheduleKeyDeletion` 権限が必要です。
+
+**旧版からの移行** では、旧テンプレートで作ったスタックをそのまま削除すると従来のRetain設定が適用されます。新しい設定を使うには先にToolsスタックを更新してください。既存のCodeBuildロググループと名前が衝突する場合は、必要なログを退避し、検証専用であることを確認してから整理してください。既にスタックから切り離されたバケットや鍵は自動削除されません。
+
+CodeConnections、GitHubリポジトリ、共有のCDKToolkit、アカウント、OUは削除対象外です。手元のplan・state・変数ファイルには実値が入るため公開しないでください。
