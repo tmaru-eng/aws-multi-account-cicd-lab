@@ -1,71 +1,7 @@
-terraform {
-  required_version = ">= 1.5"
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 6.0"
-    }
-  }
-}
-variable "settings" {
-  type = object({
-    tools               = string
-    dev                 = string
-    staging             = string
-    prod                = string
-    region              = string
-    repositories        = object({ infra = string, app = string })
-    connection          = string
-    artifact_encryption = optional(string, "aws-managed")
-  })
-  validation {
-    condition     = contains(["aws-managed", "customer-managed"], var.settings.artifact_encryption)
-    error_message = "artifact_encryption must be aws-managed or customer-managed."
-  }
-  validation {
-    condition     = length(distinct([var.settings.tools, var.settings.dev, var.settings.staging, var.settings.prod])) == 4
-    error_message = "Use four distinct accounts."
-  }
-}
-
-variable "enable_app_pipeline" {
-  type        = bool
-  default     = true
-  description = "Create the app pipeline after its foundation has been deployed to all three accounts."
-}
-
 locals {
   cfg              = var.settings
   customer_managed = local.cfg.artifact_encryption == "customer-managed"
   accounts         = { dev = local.cfg.dev, staging = local.cfg.staging, prod = local.cfg.prod }
-}
-
-provider "aws" {
-  alias               = "tools"
-  region              = local.cfg.region
-  profile             = "delivery-tools"
-  allowed_account_ids = [local.cfg.tools]
-}
-
-provider "aws" {
-  alias               = "dev"
-  region              = local.cfg.region
-  profile             = "delivery-dev"
-  allowed_account_ids = [local.cfg.dev]
-}
-
-provider "aws" {
-  alias               = "staging"
-  region              = local.cfg.region
-  profile             = "delivery-staging"
-  allowed_account_ids = [local.cfg.staging]
-}
-
-provider "aws" {
-  alias               = "prod"
-  region              = local.cfg.region
-  profile             = "delivery-prod"
-  allowed_account_ids = [local.cfg.prod]
 }
 
 resource "aws_cloudformation_stack" "tools" {

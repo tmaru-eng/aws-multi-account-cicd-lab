@@ -1,8 +1,24 @@
-const cdk = require('aws-cdk-lib');
-const { CfnInclude } = require('aws-cdk-lib/cloudformation-include');
-const { CfnPipeline } = require('aws-cdk-lib/aws-codepipeline');
-const path = require('node:path');
-const config = require(path.resolve(process.argv[2]));
+import * as cdk from 'aws-cdk-lib';
+import { CfnInclude } from 'aws-cdk-lib/cloudformation-include';
+import { CfnPipeline } from 'aws-cdk-lib/aws-codepipeline';
+import { CfnRole } from 'aws-cdk-lib/aws-iam';
+import { CfnKey } from 'aws-cdk-lib/aws-kms';
+import * as path from 'node:path';
+import { readFileSync } from 'node:fs';
+
+interface Settings {
+  region: string;
+  tools: string;
+  dev: string;
+  staging: string;
+  prod: string;
+  connection: string;
+  repositories: Record<'infra' | 'app', string>;
+  artifact_encryption?: 'aws-managed' | 'customer-managed';
+}
+type Action = CfnPipeline.ActionDeclarationProperty;
+type Stage = CfnPipeline.StageDeclarationProperty;
+const config: Settings = JSON.parse(readFileSync(path.resolve(process.argv[2]), 'utf8'));
 const { region, tools, connection, repositories, dev, staging, prod } = config;
 const artifactEncryption = config.artifact_encryption ?? 'aws-managed';
 if (!['aws-managed', 'customer-managed'].includes(artifactEncryption))
@@ -13,10 +29,10 @@ const ids = [tools, ...Object.values(accounts)];
 if (new Set(ids).size !== 4 || ids.some(id => !/^\d{12}$/.test(id)))
   throw new Error('Expected four different account IDs');
 const app = new cdk.App();
-function stack(name, account) {
+function stack(name: string, account: string) {
   return new cdk.Stack(app, name, { env: { account, region } });
 }
-function include(scope, name, parameters) {
+function include(scope: cdk.Stack, name: string, parameters: Record<string, string>) {
   const template = new CfnInclude(scope, 'Base', {
     templateFile: path.join(__dirname, '../cloudformation', name + '.yaml'), parameters
   });
@@ -25,23 +41,23 @@ function include(scope, name, parameters) {
   kind.allowedPattern = kind.default;
   return template;
 }
-for (const kind of ['infra', 'app']) {
+for (const kind of ['infra', 'app'] as const) {
   if (!repositories[kind]) throw new Error('Missing repository ' + kind);
   delivery(kind, repositories[kind]);
 }
 
-function delivery(kind, repository) {
+function delivery(kind: string, repository: string) {
   const base = stack('Delivery-' + kind + '-Tools', tools);
   const resources = include(base, 'tools', {
     ConnectionArn: connection, ArtifactEncryption: artifactEncryption, DevAccount: dev, StagingAccount: staging, ProdAccount: prod
   });
   const pipeline = stack('Delivery-' + kind + '-Pipeline', tools);
   pipeline.addStackDependency(base);
-  function action(name, category, provider, configuration, props) {
+  function action(name: string, category: string, provider: string, configuration: Record<string, string>, props: Partial<Action> = {}): Action {
     return { name, actionTypeId: { category, provider, owner: 'AWS', version: '1' },
       configuration, runOrder: 1, ...props };
   }
-  const stages = [
+  const stages: Stage[] = [
     { name: 'Source', actions: [action('GitHub', 'Source', 'CodeStarSourceConnection',
       { ConnectionArn: connection, FullRepositoryId: repository, BranchName: 'main', DetectChanges: 'true' },
       { namespace: 'Git', outputArtifacts: [{ name: 'Src' }] })] },
@@ -59,7 +75,7 @@ function delivery(kind, repository) {
     environment.allowedPattern = env;
     target.addStackDependency(base);
     pipeline.addStackDependency(target);
-    const actions = [];
+    const actions: Action[] = [];
     if (env === 'prod') actions.push(action('Approve', 'Approval', 'Manual',
       { CustomData: 'Verify staging for #{Git.CommitId} before approving production.' }));
     const publishOrder = actions.length + 1;
@@ -83,9 +99,9 @@ function delivery(kind, repository) {
   }
   new CfnPipeline(pipeline, 'Pipeline', {
     name: `delivery-${kind}`, pipelineType: 'V2', executionMode: 'QUEUED', stages,
-    roleArn: resources.getResource('PipelineRole').attrArn,
+    roleArn: (resources.getResource('PipelineRole') as CfnRole).attrArn,
     artifactStore: { type: 'S3', location: resources.getResource('Artifacts').ref,
-      ...(customerManaged && { encryptionKey: { type: 'KMS', id: resources.getResource('Key').attrArn } }) }
+      ...(customerManaged && { encryptionKey: { type: 'KMS', id: (resources.getResource('Key') as CfnKey).attrArn } }) }
   });
 }
 app.synth();

@@ -49,8 +49,8 @@ aws-multi-account-cicd-lab/
 │   ├── tools.yaml        ToolsのS3・KMS・CodeBuild・IAM
 │   ├── target.yaml       各環境のアクション・CloudFormation・Lambda用ロール
 │   └── pipeline.yaml     CloudFormation版のパイプライン
-├── cdk/                  CDK版のapp.jsとpackage.json
-├── terraform/            Terraform版のmain.tfとproviderロックファイル
+├── cdk/                  CDK TypeScriptの実装・依存関係
+├── terraform/            Terraformのリソース・変数・provider設定
 ├── sample/
 │   ├── infra/            基盤repoの中身。ログ基盤と単体テスト
 │   └── app/              アプリrepoの中身。関数、テンプレート、単体テスト
@@ -67,7 +67,7 @@ aws-multi-account-cicd-lab/
 | 方式 | 入口 | 設定・構築単位 |
 |---|---|---|
 | CloudFormation | [pipeline.yaml](cloudformation/pipeline.yaml) | Kindをinfra、appの順に指定。各回Toolsでtools.yaml → 3環境でtarget.yaml → Toolsでpipeline.yaml |
-| CDK JavaScript | [app.js](cdk/app.js) | CfnIncludeとCfnPipeline。設定JSONを引数に取り、各系統5スタックを合成 |
+| CDK TypeScript | [app.ts](cdk/app.ts) | CfnIncludeとCfnPipeline。設定JSONを引数に取り、各系統5スタックを合成 |
 | Terraform | [main.tf](terraform/main.tf) | aws_codepipeline と aws_cloudformation_stack。4つのprovider aliasで2系統を管理。IAMなどはCloudFormation管理 |
 
 [設定例](example.json)は架空値。Terraformの場合はこのJSON全体を settings キーの値に置き、delivery-tools、delivery-dev、delivery-staging、delivery-prod のAWSプロファイルを使う。実値やstateはGit管理外で保護する。
@@ -95,7 +95,7 @@ cp cdk/package.json "$S/"
 npm install --prefix "$S" --no-audit --no-fund
 uv venv --allow-existing "$S/.venv"
 uv pip install --python "$S/.venv/bin/python" cfn-lint==1.63.0
-NODE_PATH="$S/node_modules" CDK_OUTDIR="$S/final" node cdk/app.js example.json
+NODE_PATH="$S/node_modules" CDK_OUTDIR="$S/final" "$S/node_modules/.bin/tsx" cdk/app.ts example.json
 "$S/.venv/bin/python" scripts/verify.py "$S"
 "$S/.venv/bin/cfn-lint" cloudformation/*.yaml "$S"/infra/release.json "$S"/app/release.json
 "$S/.venv/bin/cfn-lint" --ignore-checks W1028 W8003 -- "$S"/final/*.template.json
@@ -118,7 +118,7 @@ terraform -chdir=terraform validate
 
 ## AWSでの実機検証
 
-4アカウントの検証環境で、既定の `aws-managed`（カスタマーマネージドキーなし）を使いました。各方式で、基盤用とアプリ用の両方を実際のGitHub pushから起動しました。
+4アカウントの検証環境で、既定の `aws-managed`（カスタマーマネージドキーなし）を使いました。各方式で、基盤用とアプリ用の両方を実際のGitHub pushから起動しました。CDKはJavaScript版で実機検証し、その後TypeScriptへ移行してローカル合成・構造検証を行いました。
 
 | IaC | push・単体テスト | Dev・Staging配布後テスト | 手動承認・Prod配布 | destroy |
 |---|---|---|---|---|
@@ -221,7 +221,7 @@ Node.js、npm、CDK v2 CLIを用意します。各環境が未bootstrapの場合
 
 ```bash
 npm install --prefix cdk
-CDK_APP="node cdk/app.js $CFG"
+CDK_APP="./cdk/node_modules/.bin/tsx cdk/app.ts $CFG"
 cdk list --app "$CDK_APP"
 lab_cdk_deploy() (
   set -eu
