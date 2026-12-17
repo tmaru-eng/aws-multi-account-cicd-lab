@@ -1,0 +1,15 @@
+.local-check/
+node_modules/
+cdk.out/
+.terraform/
+*.tfstate*
+*.tfvars*
+*.tfplan
+.env*
+.aws/
+*.pem
+*.key
+*.local.json
+__pycache__/
+*.pyc
+.DS_Store

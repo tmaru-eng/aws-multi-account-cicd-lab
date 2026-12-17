@@ -1,0 +1,17 @@
+{
+  "Resources": {
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": "/delivery/hello",
+        "RetentionInDays": 14
+      }
+    }
+  },
+  "Outputs": {
+    "LogGroup": {
+      "Value": {"Ref": "Logs"},
+      "Export": {"Name": "DeliveryLogGroup"}
+    }
+  }
+}

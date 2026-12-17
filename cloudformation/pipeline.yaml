@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Kind: {Type: String, AllowedValues: [infra, app]}
+  ConnectionArn: {Type: String}
+  Repository: {Type: String}
+  RoleArn: {Type: String}
+  KeyArn: {Type: String}
+  ArtifactBucket: {Type: String}
+  DevAccount: {Type: String}
+  StagingAccount: {Type: String}
+  ProdAccount: {Type: String}
+Resources:
+  Pipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: !Sub 'delivery-${Kind}'
+      PipelineType: V2
+      ExecutionMode: QUEUED
+      RoleArn: !Ref RoleArn
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+        EncryptionKey: {Type: KMS, Id: !Ref KeyArn}
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: GitHub
+              Namespace: Git
+              ActionTypeId: {Category: Source, Owner: AWS, Provider: CodeStarSourceConnection, Version: '1'}
+              Configuration:
+                ConnectionArn: !Ref ConnectionArn
+                FullRepositoryId: !Ref Repository
+                BranchName: main
+                DetectChanges: 'true'
+              OutputArtifacts: [{Name: Src}]
+        - Name: Build
+          Actions:
+            - Name: Package
+              ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration: {ProjectName: !Sub 'delivery-${Kind}-build'}
+              InputArtifacts: [{Name: Src}]
+              OutputArtifacts: [{Name: Release}]
+        - Name: Dev
+          Actions:
+            - Name: Publish
+              RunOrder: 1
+              ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
+              RoleArn: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+              Configuration:
+                ActionMode: CREATE_UPDATE
+                StackName: !Sub 'delivery-${Kind}'
+                TemplatePath: 'Release::release.json'
+                RoleArn: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
+              InputArtifacts: [{Name: Release}]
+            - Name: Verify
+              RunOrder: 2
+              ActionTypeId: {Category: Test, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration:
+                ProjectName: !Sub 'delivery-${Kind}-check'
+                EnvironmentVariables: '[{"name":"STAGE","value":"dev","type":"PLAINTEXT"}]'
+              InputArtifacts: [{Name: Release}]
+        - Name: Staging
+          Actions:
+            - Name: Publish
+              RunOrder: 1
+              ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
+              RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+              Configuration:
+                ActionMode: CREATE_UPDATE
+                StackName: !Sub 'delivery-${Kind}'
+                TemplatePath: 'Release::release.json'
+                RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
+              InputArtifacts: [{Name: Release}]
+            - Name: Verify
+              RunOrder: 2
+              ActionTypeId: {Category: Test, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration:
+                ProjectName: !Sub 'delivery-${Kind}-check'
+                EnvironmentVariables: '[{"name":"STAGE","value":"staging","type":"PLAINTEXT"}]'
+              InputArtifacts: [{Name: Release}]
+        - Name: Prod
+          Actions:
+            - Name: Approve
+              RunOrder: 1
+              ActionTypeId: {Category: Approval, Owner: AWS, Provider: Manual, Version: '1'}
+              Configuration:
+                CustomData: 'Verify staging for #{Git.CommitId} before approving production.'
+            - Name: Publish
+              RunOrder: 2
+              ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
+              RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+              Configuration:
+                ActionMode: CREATE_UPDATE
+                StackName: !Sub 'delivery-${Kind}'
+                TemplatePath: 'Release::release.json'
+                RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
+              InputArtifacts: [{Name: Release}]

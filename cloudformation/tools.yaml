@@ -1,0 +1,277 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Kind: {Type: String, AllowedValues: [infra, app]}
+  ConnectionArn:
+    Type: String
+  DevAccount:
+    Type: String
+    AllowedPattern: '[0-9]{12}'
+  StagingAccount:
+    Type: String
+    AllowedPattern: '[0-9]{12}'
+  ProdAccount:
+    Type: String
+    AllowedPattern: '[0-9]{12}'
+Resources:
+  Key:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: kms:*
+            Resource: '*'
+          - Effect: Allow
+            Principal:
+              AWS:
+                - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:root'
+                - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:root'
+                - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:root'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+            Action: [kms:Decrypt, kms:DescribeKey]
+            Resource: '*'
+  Artifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'delivery-${Kind}-artifacts-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt Key.Arn
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Readers:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Artifacts
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: '*'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+            Action: [s3:GetObject, s3:GetObjectVersion]
+            Resource: !Sub '${Artifacts.Arn}/*'
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Compile
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/delivery-${Kind}-build:*'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:DescribeKey]
+                Resource: !GetAtt Key.Arn
+  Build:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub 'delivery-${Kind}-build'
+      ServiceRole: !GetAtt BuildRole.Arn
+      EncryptionKey: !GetAtt Key.Arn
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        EnvironmentVariables:
+          - {Name: KIND, Value: !Ref Kind}
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  python3 -m unittest -v test_*.py || exit 1
+                  python3 - <<'BUILD'
+                  import json, os, pathlib
+                  template = json.loads(pathlib.Path('template.json').read_text())
+                  if os.environ['KIND'] == 'app':
+                      code = pathlib.Path('index.py').read_text()
+                      compile(code, 'index.py', 'exec')
+                      template['Resources']['Hello']['Properties']['Code']['ZipFile'] = code
+                  else:
+                      assert template['Resources']['Logs']['Type'] == 'AWS::Logs::LogGroup'
+                  pathlib.Path('release.json').write_text(json.dumps(template))
+                  BUILD
+          artifacts:
+            files: ['release.json']
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-pipeline-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codepipeline.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Deliver
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+              - Effect: Allow
+                Action: [codeconnections:UseConnection, codestar-connections:UseConnection]
+                Resource: !Ref ConnectionArn
+              - Effect: Allow
+                Action: [codebuild:StartBuild, codebuild:BatchGetBuilds]
+                Resource: [!GetAtt Build.Arn, !GetAtt Check.Arn]
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketVersioning, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:DescribeKey, kms:ReEncrypt*]
+                Resource: !GetAtt Key.Arn
+  CheckRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-check-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/delivery-${Kind}-check'
+      Policies:
+        - PolicyName: Check
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-check-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-check-staging-${AWS::Region}'
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/delivery-${Kind}-check:*'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:DescribeKey]
+                Resource: !GetAtt Key.Arn
+  Check:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub 'delivery-${Kind}-check'
+      ServiceRole: !GetAtt CheckRole.Arn
+      TimeoutInMinutes: 5
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        EnvironmentVariables:
+          - {Name: KIND, Value: !Ref Kind}
+          - {Name: DEV_ACCOUNT, Value: !Ref DevAccount}
+          - {Name: STAGING_ACCOUNT, Value: !Ref StagingAccount}
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  python3 -I - <<'CHECK'
+                  import json, os, pathlib, subprocess
+
+                  def aws(*args, env=None):
+                      return json.loads(subprocess.check_output(
+                          ['aws', *args, '--output', 'json'], env=env))
+
+                  def check(kind, stage, api):
+                      if stage not in ('dev', 'staging') or kind not in ('app', 'infra'):
+                          raise ValueError('Invalid test target')
+                      account = os.environ[stage.upper() + '_ACCOUNT']
+                      role = f'arn:aws:iam::{account}:role/delivery-{kind}-check-{stage}-{os.environ["AWS_REGION"]}'
+                      creds = api('sts', 'assume-role', '--role-arn', role,
+                                  '--role-session-name', 'delivery-check')['Credentials']
+                      session = dict(os.environ, AWS_ACCESS_KEY_ID=creds['AccessKeyId'],
+                                     AWS_SECRET_ACCESS_KEY=creds['SecretAccessKey'],
+                                     AWS_SESSION_TOKEN=creds['SessionToken'])
+                      if kind == 'app':
+                          meta = api('lambda', 'invoke', '--function-name', 'delivery-hello',
+                                     '--invocation-type', 'RequestResponse', 'response.json', env=session)
+                          if meta['StatusCode'] != 200 or meta.get('FunctionError'):
+                              raise RuntimeError('Invocation failed')
+                          result = json.loads(pathlib.Path('response.json').read_text())
+                          if result.get('statusCode') != 200 or not result.get('body'):
+                              raise RuntimeError('Unexpected Lambda response')
+                          if stage == 'staging' and result['body'] != 'Hello from Lambda':
+                              raise RuntimeError('Staging response contract failed')
+                      else:
+                          stack = api('cloudformation', 'describe-stacks', '--stack-name',
+                                      'delivery-infra', env=session)['Stacks'][0]
+                          if not any(o['OutputKey'] == 'LogGroup' and o['OutputValue'] == '/delivery/hello'
+                                     and o.get('ExportName') == 'DeliveryLogGroup' for o in stack['Outputs']):
+                              raise RuntimeError('Missing log group export')
+                      print(kind, stage, 'OK')
+
+                  if __name__ == '__main__':
+                      check(os.environ['KIND'], os.environ['STAGE'], aws)
+                  CHECK
+Outputs:
+  KeyArn:
+    Value: !GetAtt Key.Arn
+  RoleArn:
+    Value: !GetAtt PipelineRole.Arn
+  ArtifactBucket:
+    Value: !Ref Artifacts

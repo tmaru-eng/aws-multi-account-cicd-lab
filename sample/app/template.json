@@ -1,0 +1,15 @@
+{
+  "Resources": {
+    "Hello": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "delivery-hello",
+        "Runtime": "python3.13",
+        "Handler": "index.handler",
+        "LoggingConfig": {"LogGroup": {"Fn::ImportValue": "DeliveryLogGroup"}},
+        "Role": {"Fn::Sub": "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/delivery-runtime-${AWS::Region}"},
+        "Code": {"ZipFile": "REPLACED_BY_BUILD"}
+      }
+    }
+  }
+}

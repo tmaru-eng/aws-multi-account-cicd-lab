@@ -1,0 +1,129 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Kind: {Type: String, AllowedValues: [infra, app]}
+  ToolsAccount:
+    Type: String
+    AllowedPattern: '[0-9]{12}'
+  Environment:
+    Type: String
+    AllowedValues: [dev, staging, prod]
+  KeyArn:
+    Type: String
+Conditions:
+  IsApp: !Equals [!Ref Kind, app]
+  IsTestEnvironment: !Not [!Equals [!Ref Environment, prod]]
+Resources:
+  Runtime:
+    Condition: IsApp
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-runtime-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Logging
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/delivery/hello:*'
+  Execution:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-cfn-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: cloudformation.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Workload
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement: !If
+              - IsApp
+              -
+                - Effect: Allow
+                  Action: [lambda:CreateFunction, lambda:GetFunction, lambda:GetFunctionConfiguration, lambda:UpdateFunctionCode, lambda:UpdateFunctionConfiguration, lambda:DeleteFunction, lambda:ListTags, lambda:TagResource, lambda:UntagResource]
+                  Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:delivery-hello'
+                - Effect: Allow
+                  Action: iam:PassRole
+                  Resource: !GetAtt Runtime.Arn
+                  Condition:
+                    StringEquals: {iam:PassedToService: lambda.amazonaws.com}
+              -
+                - Effect: Allow
+                  Action: [logs:DescribeLogGroups]
+                  Resource: '*'
+                - Effect: Allow
+                  Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:PutRetentionPolicy, logs:DeleteRetentionPolicy, logs:ListTagsForResource, logs:TagResource, logs:UntagResource]
+                  Resource:
+                    - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/delivery/hello'
+                    - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/delivery/hello:*'
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-${Environment}-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:root'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:role/delivery-${Kind}-pipeline-${AWS::Region}'
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Publish
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::delivery-${Kind}-artifacts-${ToolsAccount}-${AWS::Region}/*'
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:DescribeKey]
+                Resource: !Ref KeyArn
+              - Effect: Allow
+                Action: [cloudformation:CreateStack, cloudformation:UpdateStack, cloudformation:DescribeStacks, cloudformation:DescribeStackEvents, cloudformation:GetTemplate]
+                Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/delivery-${Kind}/*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt Execution.Arn
+                Condition:
+                  StringEquals: {iam:PassedToService: cloudformation.amazonaws.com}
+  CheckTarget:
+    Condition: IsTestEnvironment
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-check-${Environment}-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:root'
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: !Sub 'arn:${AWS::Partition}:iam::${ToolsAccount}:role/delivery-${Kind}-check-${AWS::Region}'
+      Policies:
+        - PolicyName: TestOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - !If
+                - IsApp
+                - Effect: Allow
+                  Action: lambda:InvokeFunction
+                  Resource: !Sub 'arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:delivery-hello'
+                - Effect: Allow
+                  Action: cloudformation:DescribeStacks
+                  Resource: !Sub 'arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/delivery-infra/*'
