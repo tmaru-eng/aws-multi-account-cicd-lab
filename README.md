@@ -116,6 +116,20 @@ terraform -chdir=terraform validate
 | CodeBuildのbuildコマンドをローカル実行 | 2系統でrelease.json生成。組み込んだLambdaは200と Hello from Lambda を返した |
 | 手書き・CDK版の構造テスト | ステージ順、Dev・StagingのVerify、成果物の共用、Prodの承認順、ロール分離を確認 |
 
+### IaCパラメータの単体テスト
+
+テスト用の4アカウント、リージョン、接続ARN、2リポジトリを[共通のダミー設定](tests/fixtures/iac-settings.json)で指定し、CloudFormationテンプレート、CDKの実際の合成結果、Terraformのモックplanをそれぞれ期待値と照合します。共通のブランチは `main`。暗号化は既定の `aws-managed`（明示的な成果物キーなし）と `customer-managed` の両方を検査します。
+
+ローカルでは Node.js 24、Python 3、Terraform 1.11.4（単体テスト用）を用意します。依存関係とプロバイダーのダウンロードにはネットワークを使いますが、AWS認証・実行用のAWSプロファイル・デプロイは不要です。デプロイに必要なTerraformバージョンは変えていません。
+
+```sh
+npm ci --prefix cdk --no-audit --no-fund
+python3 -m pip install PyYAML==6.0.3  # 必要に応じてvenv内で実行
+bash tests/test_iac_parameters.sh
+```
+
+同じコマンドをPull RequestのCIで実行します。CloudFormationではテンプレート内の参照や条件式をダミー入力で評価し、READMEのAWS CLI操作は実行しません。CDKではCloud Assemblyのアカウント・リージョンも確認します。Terraformでは隔離ディレクトリ内で全AWSプロバイダーをモックし、配布パイプラインとCloudFormationスタックに渡る値を検査します。これらは実環境の認証・権限・疎通を確認するテストではありません。
+
 ## AWSでの実機検証
 
 4アカウントの検証環境で、既定の `aws-managed`（カスタマーマネージドキーなし）を使いました。各方式で、基盤用とアプリ用の両方を実際のGitHub pushから起動しました。CDKはJavaScript版で実機検証し、その後TypeScriptへ移行してローカル合成・構造検証を行いました。

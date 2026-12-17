@@ -1,0 +1,12 @@
+{
+  "tools": "901000000001",
+  "dev": "901000000002",
+  "staging": "901000000003",
+  "prod": "901000000004",
+  "region": "eu-west-1",
+  "connection": "arn:aws:codeconnections:eu-west-1:901000000001:connection/00000000-0000-0000-0000-000000000017",
+  "repositories": {
+    "infra": "test-org/fixture-infra",
+    "app": "test-org/fixture-app"
+  }
+}
