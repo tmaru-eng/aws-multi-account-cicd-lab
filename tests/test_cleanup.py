@@ -1,12 +1,14 @@
 """No credentials, AWS calls or real deletes. Exercise the CLI with a simulated lab."""
 import json
+import sys
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from scripts.cleanup import Lab, validate_plan
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 
-ROOT = Path(__file__).resolve().parent
+from scripts.cleanup import Lab, validate_plan
 CFG = json.loads((ROOT / "example.json").read_text())
 
 

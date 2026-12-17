@@ -1,4 +1,4 @@
-"""Offline tests. Run from the template root with python3 -B test_local.py."""
+"""Offline tests. Run from the template root with python3 -B tests/test_local.py."""
 import json
 import os
 from pathlib import Path
@@ -8,7 +8,7 @@ import textwrap
 import unittest
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 # Run exactly the Python embedded in the trusted Tools project, with no AWS calls.
 source = (ROOT / "cloudformation/tools.yaml").read_text()
 script = source.split("python3 -I - <<'CHECK'\n", 1)[1].split("\n                  CHECK\n", 1)[0]

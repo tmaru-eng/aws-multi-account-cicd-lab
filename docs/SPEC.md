@@ -1,6 +1,6 @@
 # GitHub と AWS CodePipeline による3環境へのリリース設計書
 
-対象は1サービス、1リージョン。[AWSでの実機検証結果](README.md#awsでの実機検証)
+対象は1サービス、1リージョン。[AWSでの実機検証結果](../README.md#awsでの実機検証)
 
 [pushから各環境へのデプロイとIAMロールを図で追う](DEPLOYMENT.md)
 
@@ -20,7 +20,7 @@
 
 ## 2. 採用案の全体像
 
-[4アカウントへの配布経路とKMSの選択肢（AWSアイコン、編集用draw.io）](architecture.drawio)
+[4アカウントへの配布経路とKMSの選択肢（AWSアイコン、編集用draw.io）](../assets/architecture.drawio)
 
 ### 名前の付け方
 
@@ -107,8 +107,8 @@ Tools・Dev・Staging・Prodは個別のAWSアカウント。Lab OUは4アカウ
 
 見本では各repoで短命な feature ブランチ → PR → main。mainへの直接pushを制限し、レビューとテストを必須にする運用を推奨。GitHub設定そのものは未作成。環境差はアカウントとリージョン、必要に応じてパラメータで表現する。
 
-- **基盤repo** は [sample/infra](sample/infra) の中身をルートに置く。CloudWatch Logsのロググループと保持期間14日を管理する。14日は見本の値。
-- **アプリrepo** は [sample/app](sample/app) の中身をルートに置く。Lambda関数とPythonコードを管理し、同じ環境の基盤が公開するロググループ名を参照する。外部公開エンドポイントは作らない。
+- **基盤repo** は [sample/infra](../sample/infra) の中身をルートに置く。CloudWatch Logsのロググループと保持期間14日を管理する。14日は見本の値。
+- **アプリrepo** は [sample/app](../sample/app) の中身をルートに置く。Lambda関数とPythonコードを管理し、同じ環境の基盤が公開するロググループ名を参照する。外部公開エンドポイントは作らない。
 - **配布基盤** はこのフォルダのIaCで初期構築する。アカウントやパイプライン自体を更新する権限をアプリに渡さない。初期構築用の第3のパイプラインは設けない。
 
 ## 4. 1回の変更で起きること
@@ -130,7 +130,7 @@ Tools・Dev・Staging・Prodは個別のAWSアカウント。Lab OUは4アカウ
 
 | 順序 | 実行元 | 対象と合格条件 | 失敗した場合 |
 |---|---|---|---|
-| Build | Toolsの通常のCodeBuild | [アプリ](sample/app/test_index.py)はハンドラーの戻り値、[基盤](sample/infra/test_template.py)はログ名・保持期間・Exportをunittestで検査 | パッケージ作成前に終了 |
+| Build | Toolsの通常のCodeBuild | [アプリ](../sample/app/test_index.py)はハンドラーの戻り値、[基盤](../sample/infra/test_template.py)はログ名・保持期間・Exportをunittestで検査 | パッケージ作成前に終了 |
 | DevのPublish直後 | Toolsの専用CodeBuild → Dev | アプリは同期Invoke成功、FunctionErrorなし、戻り値200、本文あり。基盤はスタック出力のログ名とExportを照合 | Stagingへ進まない |
 | StagingのPublish直後 | Toolsの同じ専用CodeBuild → Staging | アプリはDevの条件に加えて本文が Hello from Lambda と一致。基盤はDevと同じ出力検査 | 本番承認に進まない |
 | Prod | 承認者 → ToolsのCodePipeline | 承認した実行だけ更新。テスト用ロールなし | 却下時は未更新 |
@@ -141,7 +141,7 @@ Tools・Dev・Staging・Prodは個別のAWSアカウント。Lab OUは4アカウ
 
 ### 検証費用を抑える
 
-最初は [ローカル検証](README.md) だけで進める。Python標準ライブラリで単体テストと疑似応答の判定ができ、AWSの利用料は発生しない。IAMの信頼関係と実際の疎通は別途実機確認が必要。
+最初は [ローカル検証](../README.md) だけで進める。Python標準ライブラリで単体テストと疑似応答の判定ができ、AWSの利用料は発生しない。IAMの信頼関係と実際の疎通は別途実機確認が必要。
 
 実機に進む場合は、まず1回の変更を流し、不要なpushを避ける。単体テストは既存のビルドに含め、追加の小型CodeBuild実行は1系統の正常な実行につきDev・Stagingの計2回、タイムアウトは各5分。常駐テストサーバーやNAT Gatewayは設けない。
 

@@ -7,27 +7,27 @@ GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した�
 > [!WARNING]
 > 検証専用です。Toolsスタックを削除すると、成果物バケットの全バージョン・削除マーカーと専用ログを削除し、`customer-managed` で作成したKMSキーの削除を予約します。共有データは置かないでください。
 
-![AWS管理キーを使う既定の構成](architecture.png)
+![AWS管理キーを使う既定の構成](assets/architecture.png)
 
-[編集用のdraw.ioファイルをダウンロード（3ページ）](architecture.drawio?raw=true) · [配布構成PNG](architecture.png) · [IaC 3方式の比較PNG](architecture-iac.png)
+[編集用のdraw.ioファイルをダウンロード（3ページ）](assets/architecture.drawio?raw=true) · [配布構成PNG](assets/architecture.png) · [IaC 3方式の比較PNG](assets/architecture-iac.png)
 
-**[設計書を読む（構成図・比較表・承認と障害時の流れ）](SPEC.md)**
+**[設計書を読む（構成図・比較表・承認と障害時の流れ）](docs/SPEC.md)**
 
 基盤とLambdaを独立してリリースする例。2リポジトリのmainを起点に、同型のパイプラインを2本作る。各パイプラインは1回ビルドし、DevとStagingへ自動配布、本番のみ手動承認。次に決めるのは、基盤とアプリを別々に承認したいかどうか。常に同時なら設計書のA案で簡略化できる。
 
-[環境分離の方針](SPEC.md#アカウントの境界) · [pushから各環境へのデプロイとIAMロールを図で追う](DEPLOYMENT.md)
+[環境分離の方針](docs/SPEC.md#アカウントの境界) · [pushから各環境へのデプロイとIAMロールを図で追う](docs/DEPLOYMENT.md)
 
-[4アカウントの構成図（draw.io）](architecture.drawio) ・ [KMSの選択肢とアカウント名](SPEC.md#名前の付け方)
+[4アカウントの構成図（draw.io）](assets/architecture.drawio) ・ [KMSの選択肢とアカウント名](docs/SPEC.md#名前の付け方)
 
 ## まずAWS利用料ゼロで試す
 
 このフォルダでPython 3.9以上を使う。AWS認証・ネットワーク・追加パッケージ不要。
 
 ```sh
-python3 -B test_local.py
+python3 -B tests/test_local.py
 ```
 
-アプリ2件と基盤1件の単体テスト、デプロイ後の判定7件、削除処理6件、配布処理4件を実行する。すべてのテスト群がOKなら成功。本番指定の拒否、異常応答による停止、削除時の対象チェックも確認する。実際のAWS呼び出しはモックに置き換えるため、IAMや実環境の疎通確認にはならない。[テスト設計と費用](SPEC.md#テストの実行場所と停止条件)を参照。
+アプリ2件と基盤1件の単体テスト、デプロイ後の判定7件、削除処理6件、配布処理4件を実行する。すべてのテスト群がOKなら成功。本番指定の拒否、異常応答による停止、削除時の対象チェックも確認する。実際のAWS呼び出しはモックに置き換えるため、IAMや実環境の疎通確認にはならない。[テスト設計と費用](docs/SPEC.md#テストの実行場所と停止条件)を参照。
 
 ### AWS Emulatorで確認できる範囲
 
@@ -40,12 +40,10 @@ python3 -B test_local.py
 ```text
 aws-multi-account-cicd-lab/
 ├── README.md             入口・検証手順
-├── architecture.drawio   暗号化モード別の編集用構成図
-├── architecture.png      既定構成のプレビュー
-├── architecture-iac.png  CloudFormation・CDK・Terraformの比較
-├── architecture.svg      従来のCMKあり構成図
-├── SPEC.md               構成比較と設計判断
-├── DEPLOYMENT.md         実行順・クロスアカウント権限・テスト範囲
+├── assets/               編集用構成図とプレビュー画像
+├── docs/                 設計書とデプロイの流れ
+│   ├── SPEC.md           構成比較と設計判断
+│   └── DEPLOYMENT.md     実行順・クロスアカウント権限・テスト範囲
 ├── example.json          架空の設定例
 ├── cloudformation/
 │   ├── tools.yaml        ToolsのS3・KMS・CodeBuild・IAM
@@ -56,10 +54,8 @@ aws-multi-account-cicd-lab/
 ├── sample/
 │   ├── infra/            基盤repoの中身。ログ基盤と単体テスト
 │   └── app/              アプリrepoの中身。関数、テンプレート、単体テスト
-├── scripts/cleanup.py    検証環境の削除対象確認・一括削除
-├── test_cleanup.py       削除スクリプトのオフラインテスト
-├── test_local.py         AWSを使わないテスト
-└── verify.py             ローカルの構造検査とサンプル実行
+├── scripts/              検証環境の削除と構造検査
+└── tests/                AWSを使わないテスト
 ```
 
 このリポジトリは配布基盤と2系統のソースをまとめた見本。実際には各sample配下の**中身**をそれぞれのrepo直下に置く。CodeBuildはルートのtemplate.jsonを読むので、このリポジトリ全体はソースに指定しない。cdkとterraformは共通のcloudformationフォルダを相対参照するため、配布基盤側ではこの位置関係を維持する。
@@ -83,9 +79,9 @@ aws-multi-account-cicd-lab/
 | `aws-managed`（省略時） | AWS管理キー `aws/s3`。ToolsのCodeBuildが成果物を読み、対象環境のロールでCloudFormationにテンプレート本文を渡す。本文の上限は51,200バイト。 |
 | `customer-managed` | Toolsに基盤用とアプリ用のCMKを作成。各環境のアクションロールが成果物を読み、CodePipelineのCloudFormationアクションで配布する。 |
 
-両方とも4アカウント構成、Dev・Stagingの自動検証、本番の手動承認を使います。設定は作成前に選びます。検証環境でモードを切り替えるときは、現在のモードでdestroyを完了してから再作成してください。[設計書](SPEC.md#kmsの選択肢)
+両方とも4アカウント構成、Dev・Stagingの自動検証、本番の手動承認を使います。設定は作成前に選びます。検証環境でモードを切り替えるときは、現在のモードでdestroyを完了してから再作成してください。[設計書](docs/SPEC.md#kmsの選択肢)
 
-CloudFormationではToolsの出力 KeyArn を各targetに渡し、RoleArn・ArtifactBucket・KeyArn をpipelineに渡す。Repositoryは owner/repo。IAMの名前指定があるため CAPABILITY_NAMED_IAM が必要。CDKでも各targetの KeyArn は同系統のTools出力を手動で渡す。CDK利用時は各環境のbootstrapが前提。CDKとTerraformでは、[初回の順序](SPEC.md#5-権限と初回の順序)に注意する。
+CloudFormationではToolsの出力 KeyArn を各targetに渡し、RoleArn・ArtifactBucket・KeyArn をpipelineに渡す。Repositoryは owner/repo。IAMの名前指定があるため CAPABILITY_NAMED_IAM が必要。CDKでも各targetの KeyArn は同系統のTools出力を手動で渡す。CDK利用時は各環境のbootstrapが前提。CDKとTerraformでは、[初回の順序](docs/SPEC.md#5-権限と初回の順序)に注意する。
 
 ## IaCを含むローカル検証
 
@@ -100,7 +96,7 @@ npm install --prefix "$S" --no-audit --no-fund
 uv venv --allow-existing "$S/.venv"
 uv pip install --python "$S/.venv/bin/python" cfn-lint==1.63.0
 NODE_PATH="$S/node_modules" CDK_OUTDIR="$S/final" node cdk/app.js example.json
-"$S/.venv/bin/python" verify.py "$S"
+"$S/.venv/bin/python" scripts/verify.py "$S"
 "$S/.venv/bin/cfn-lint" cloudformation/*.yaml "$S"/infra/release.json "$S"/app/release.json
 "$S/.venv/bin/cfn-lint" --ignore-checks W1028 W8003 -- "$S"/final/*.template.json
 export TF_DATA_DIR="$S/.terraform"
@@ -109,7 +105,7 @@ terraform fmt -check terraform
 terraform -chdir=terraform validate
 ```
 
-[検証スクリプト](verify.py)は同梱サンプルのコードを実行する。未レビューの外部コードでは実行しない。
+[検証スクリプト](scripts/verify.py)は同梱サンプルのコードを実行する。未レビューの外部コードでは実行しない。
 
 | 確認項目 | 結果 |
 |---|---|
@@ -311,7 +307,7 @@ python3 scripts/cleanup.py terraform
 - アプリ → ログ基盤 → 配布基盤の順に片付けます。成功したら手順4に進みます。**手順1〜3の重複実行は不要です。**
 - 旧テンプレート、想定外のリソース、接続先の不一致、処理中のパイプラインなどを検出すると停止します。削除途中の失敗は元に戻りません。スタックイベントと残存リソースを確認し、必要に応じて以下の手動手順を使います。実行中に新たなpushが入らないようにしてください。
 
-スクリプト自体のテストは `python3 -B test_cleanup.py` で実行できます。AWSに接続せず、疑似応答で対象の照合と削除順序を確認します。
+スクリプト自体のテストは `python3 -B tests/test_cleanup.py` で実行できます。AWSに接続せず、疑似応答で対象の照合と削除順序を確認します。
 
 ### 1. 手動の場合は更新を止め、削除対象を記録
 
