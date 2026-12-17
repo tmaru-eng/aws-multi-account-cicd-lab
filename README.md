@@ -11,7 +11,7 @@ GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した�
 
 [編集用のdraw.ioファイルをダウンロード（3ページ）](assets/architecture.drawio?raw=true) · [配布構成PNG](assets/architecture.png) · [IaC 3方式の比較PNG](assets/architecture-iac.png)
 
-検証用のAMK構成を詳しく見る：[方式設計図（PNG）](assets/aws-cicd-design.png) · [AWSアイコン付き編集版（draw.io）](assets/aws-cicd-architecture.drawio?raw=true)。編集版ではIAM・STS、成果物・暗号化、検証・本番承認を別タブで確認できます。
+検証用のAMK構成を詳しく見る：[AWSアイコン付き全体図（PNG）](assets/aws-cicd-design.png) · [IAM・STS詳細（PNG）](assets/aws-cicd-iam-icons.png) · [AWSアイコン付き編集版（draw.io）](assets/aws-cicd-architecture.drawio?raw=true)。編集版ではIAM・STS、成果物・暗号化、検証・本番承認を別タブで確認できます。
 
 **[設計書を読む（構成図・比較表・承認と障害時の流れ）](docs/SPEC.md)**
 
