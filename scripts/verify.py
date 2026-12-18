@@ -7,11 +7,6 @@ import subprocess
 import sys
 import yaml
 
-scratch = Path(sys.argv[1]).resolve()
-templates = scratch / 'final'
-assert len(list(templates.glob('*.template.json'))) == 10
-
-
 class Loader(yaml.SafeLoader):
     pass
 
@@ -65,23 +60,30 @@ def check_cleanup(items):
         assert items[name].get('DeletionPolicy', 'Delete') == 'Delete'
 
 
-check_cleanup(resources('cloudformation/tools.yaml'))
-for customer_managed in (False, True):
-    check(resources('cloudformation/pipeline.yaml')['Pipeline']['Properties'], customer_managed)
-spec = resources('cloudformation/tools.yaml')['Build']['Properties']['Source']['BuildSpec']
-command, = yaml.safe_load(spec)['phases']['build']['commands']
-for kind in ('infra', 'app'):
-    props = resources(templates / f'Delivery-{kind}-Pipeline.template.json')['Pipeline']['Properties']
-    check(props, 'EncryptionKey' in props['ArtifactStore'])
-    check_cleanup(resources(templates / f'Delivery-{kind}-Tools.template.json'))
-    directory = scratch / kind
-    shutil.copytree(Path('sample') / kind, directory, dirs_exist_ok=True)
-    subprocess.run(['sh', '-ec', command], cwd=directory, env=dict(os.environ, KIND=kind), check=True)
-    release = json.loads((directory / 'release.json').read_text())
-    if kind == 'app':
-        namespace = {}
-        exec(release['Resources']['Hello']['Properties']['Code']['ZipFile'], namespace)
-        assert namespace['handler']({}, None) == {'statusCode': 200, 'body': 'Hello from Lambda'}
-    else:
-        assert release['Outputs']['LogGroup']['Export']['Name'] == 'DeliveryLogGroup'
-    print(kind, 'OK')
+def main(scratch):
+    templates = scratch / "final"
+    assert len(list(templates.glob("*.template.json"))) == 10
+    check_cleanup(resources('cloudformation/tools.yaml'))
+    for customer_managed in (False, True):
+        check(resources('cloudformation/pipeline.yaml')['Pipeline']['Properties'], customer_managed)
+    spec = resources('cloudformation/tools.yaml')['Build']['Properties']['Source']['BuildSpec']
+    command, = yaml.safe_load(spec)['phases']['build']['commands']
+    for kind in ('infra', 'app'):
+        props = resources(templates / f'Delivery-{kind}-Pipeline.template.json')['Pipeline']['Properties']
+        check(props, 'EncryptionKey' in props['ArtifactStore'])
+        check_cleanup(resources(templates / f'Delivery-{kind}-Tools.template.json'))
+        directory = scratch / kind
+        shutil.copytree(Path('sample') / kind, directory, dirs_exist_ok=True)
+        subprocess.run(['sh', '-ec', command], cwd=directory, env=dict(os.environ, KIND=kind), check=True)
+        release = json.loads((directory / 'release.json').read_text())
+        if kind == 'app':
+            namespace = {}
+            exec(release['Resources']['Hello']['Properties']['Code']['ZipFile'], namespace)
+            assert namespace['handler']({}, None) == {'statusCode': 200, 'body': 'Hello from Lambda'}
+        else:
+            assert release['Outputs']['LogGroup']['Export']['Name'] == 'DeliveryLogGroup'
+        print(kind, 'OK')
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1]).resolve())

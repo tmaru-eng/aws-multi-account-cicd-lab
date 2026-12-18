@@ -128,7 +128,7 @@ python3 -m pip install PyYAML==6.0.3  # 必要に応じてvenv内で実行
 bash tests/test_iac_parameters.sh
 ```
 
-同じコマンドをPull RequestのCIで実行します。CloudFormationではテンプレート内の参照や条件式をダミー入力で評価し、READMEのAWS CLI操作は実行しません。CDKではCloud Assemblyのアカウント・リージョンも確認します。Terraformでは隔離ディレクトリ内で全AWSプロバイダーをモックし、配布パイプラインとCloudFormationスタックに渡る値を検査します。これらは実環境の認証・権限・疎通を確認するテストではありません。
+同じコマンドをPull RequestのCIで実行します。Dev・Stagingの配布後テスト、本番承認の順序、成果物の受け渡しも検査します。Terraformでは、初回に基盤パイプラインだけを作る設定も検査します。CloudFormationではテンプレート内の参照や条件式をダミー入力で評価し、READMEのAWS CLI操作は実行しません。CDKではCloud Assemblyのアカウント・リージョンも確認します。Terraformでは隔離ディレクトリ内で全AWSプロバイダーをモックし、配布パイプラインとCloudFormationスタックに渡る値を検査します。これらは実環境の認証・権限・疎通を確認するテストではありません。
 
 ## AWSでの実機検証
 

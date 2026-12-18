@@ -176,3 +176,61 @@ run "customer_managed_parameter_contract" {
     error_message = "Each customer-key Publish action must receive its own target account and the configured region."
   }
 }
+
+run "foundation_first" {
+  command = plan
+  providers = {
+    aws         = aws
+    aws.tools   = aws.tools
+    aws.dev     = aws.dev
+    aws.staging = aws.staging
+    aws.prod    = aws.prod
+  }
+
+  variables {
+    enable_app_pipeline = false
+  }
+
+  assert {
+    condition     = join(",", keys(aws_codepipeline.delivery)) == "infra"
+    error_message = "The app pipeline must wait for the foundation."
+  }
+}
+
+run "promotion_and_encryption" {
+  command = plan
+  providers = {
+    aws         = aws
+    aws.tools   = aws.tools
+    aws.dev     = aws.dev
+    aws.staging = aws.staging
+    aws.prod    = aws.prod
+  }
+
+  assert {
+    condition     = join(",", keys(aws_codepipeline.delivery)) == "app,infra"
+    error_message = "Both source repositories must have a pipeline."
+  }
+
+  assert {
+    condition = alltrue([
+      for pipeline in values(aws_codepipeline.delivery) :
+      [for stage in pipeline.stage : stage.name] == ["Source", "Build", "Dev", "Staging", "Prod"] &&
+      alltrue([
+        for stage in slice(tolist(pipeline.stage), 2, 4) :
+        tomap({ for action in stage.action : action.name => tonumber(action.run_order) }) == tomap({ Publish = 1, Verify = 2 })
+      ]) &&
+      tomap({ for action in pipeline.stage[4].action : action.name => tonumber(action.run_order) }) == tomap({ Approve = 1, Publish = 2 }) &&
+      one([for action in pipeline.stage[4].action : action.provider if action.name == "Approve"]) == "Manual" &&
+      alltrue(flatten([
+        for stage in slice(tolist(pipeline.stage), 2, 5) : [
+          for action in stage.action : action.provider == "CodeBuild" &&
+          jsondecode(action.configuration.EnvironmentVariables)[0].value == lower(stage.name) &&
+          join(",", action.input_artifacts) == "Release" if contains(["Publish", "Verify"], action.name)
+        ]
+      ])) &&
+      length(one(pipeline.artifact_store).encryption_key) == 0
+    ])
+    error_message = "Dev and Staging must verify after publish, and Prod must wait for manual approval. The default uses the AWS-managed key."
+  }
+}

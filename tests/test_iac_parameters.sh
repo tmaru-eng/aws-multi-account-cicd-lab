@@ -10,7 +10,7 @@ unset AWS_ROLE_ARN AWS_WEB_IDENTITY_TOKEN_FILE AWS_CONTAINER_CREDENTIALS_RELATIV
 export AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true
 export CHECKPOINT_DISABLE=1
 
-python3 -B "$root/tests/test_iac_parameters.py" -v
+(cd "$root" && python3 -B -m tests.test_iac_parameters -v)
 
 mkdir -p "$scratch/terraform/tests" "$scratch/cloudformation"
 cp "$root/terraform/"*.tf "$root/terraform/.terraform.lock.hcl" "$scratch/terraform/"

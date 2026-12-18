@@ -9,6 +9,8 @@ import unittest
 
 import yaml
 
+from scripts.verify import check, check_cleanup, resources
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = json.loads((ROOT / "tests/fixtures/iac-settings.json").read_text())
@@ -127,6 +129,9 @@ class ParameterContract(unittest.TestCase):
         pipeline, tools = (yaml.load(
             (ROOT / "cloudformation" / f"{name}.yaml").read_text(), Loader=CfnLoader
         ) for name in ("pipeline", "tools"))
+        check_cleanup(tools["Resources"])
+        for custom_key in (False, True):
+            check(resources(ROOT / "cloudformation/pipeline.yaml")["Pipeline"]["Properties"], custom_key)
         for kind, repo in FIXTURE["repositories"].items():
             for custom_key in (False, True):
                 with self.subTest(kind=kind, custom_key=custom_key):
@@ -173,6 +178,8 @@ class ParameterContract(unittest.TestCase):
                         pipeline = json.loads((out / f"Delivery-{kind}-Pipeline.template.json").read_text())
                         tools = json.loads((out / f"Delivery-{kind}-Tools.template.json").read_text())
                         props = resource(pipeline, "AWS::CodePipeline::Pipeline")
+                        check(props, custom_key)
+                        check_cleanup(tools["Resources"])
                         self.assert_pipeline(props, context(pipeline, FIXTURE["tools"], {}), kind, custom_key)
                         if custom_key:
                             export, = [
