@@ -165,7 +165,7 @@ run "customer_managed_parameter_contract" {
   assert {
     condition = alltrue(flatten([
       for kind, pipeline in aws_codepipeline.delivery : [
-        for index, env in ["dev", "staging", "prod"] : one([
+        for index, env in ["dev"] : one([
           for action in pipeline.stage[index + 2].action :
           action.role_arn == "arn:aws:iam::${var.settings[env]}:role/delivery-${kind}-${env}-${var.settings.region}" &&
           action.configuration["RoleArn"] == "arn:aws:iam::${var.settings[env]}:role/delivery-${kind}-cfn-${var.settings.region}"
@@ -173,7 +173,7 @@ run "customer_managed_parameter_contract" {
         ])
       ]
     ]))
-    error_message = "Each customer-key Publish action must receive its own target account and the configured region."
+    error_message = "Customer-managed Dev Publish must use the Dev account and the configured region."
   }
 }
 
@@ -216,17 +216,15 @@ run "promotion_and_encryption" {
     condition = alltrue([
       for pipeline in values(aws_codepipeline.delivery) :
       [for stage in pipeline.stage : stage.name] == ["Source", "Build", "Dev", "Staging", "Prod"] &&
-      alltrue([
-        for stage in slice(tolist(pipeline.stage), 2, 4) :
-        tomap({ for action in stage.action : action.name => tonumber(action.run_order) }) == tomap({ Publish = 1, Verify = 2 })
-      ]) &&
-      tomap({ for action in pipeline.stage[4].action : action.name => tonumber(action.run_order) }) == tomap({ Approve = 1, Publish = 2 }) &&
+      tomap({ for action in pipeline.stage[2].action : action.name => tonumber(action.run_order) }) == tomap({ Publish = 1, Verify = 2 }) &&
+      tomap({ for action in pipeline.stage[3].action : action.name => tonumber(action.run_order) }) == tomap({ Plan = 1, Publish = 2, Verify = 3 }) &&
+      tomap({ for action in pipeline.stage[4].action : action.name => tonumber(action.run_order) }) == tomap({ Plan = 1, Approve = 2, Publish = 3 }) &&
       one([for action in pipeline.stage[4].action : action.provider if action.name == "Approve"]) == "Manual" &&
       alltrue(flatten([
         for stage in slice(tolist(pipeline.stage), 2, 5) : [
           for action in stage.action : action.provider == "CodeBuild" &&
           jsondecode(action.configuration.EnvironmentVariables)[0].value == lower(stage.name) &&
-          join(",", action.input_artifacts) == "Release" if contains(["Publish", "Verify"], action.name)
+          join(",", action.input_artifacts) == "Release" if contains(["Plan", "Publish", "Verify"], action.name)
         ]
       ])) &&
       length(one(pipeline.artifact_store).encryption_key) == 0

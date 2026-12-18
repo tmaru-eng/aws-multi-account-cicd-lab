@@ -7,9 +7,11 @@ GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した�
 > [!WARNING]
 > 検証専用です。Toolsスタックを削除すると、成果物バケットの全バージョン・削除マーカーと専用ログを削除し、`customer-managed` で作成したKMSキーの削除を予約します。共有データは置かないでください。
 
-![AWS管理キーを使う既定の構成](assets/architecture.png)
+![AWSによるPRテスト・Dev検証・本番リリース](assets/release-flow.png)
 
-[編集用のdraw.ioファイルをダウンロード（3ページ）](assets/architecture.drawio?raw=true) · [配布構成PNG](assets/architecture.png) · [IaC 3方式の比較PNG](assets/architecture-iac.png)
+[リリースフローの編集用draw.io](assets/release-flow.drawio?raw=true)
+
+[編集用のdraw.ioファイルをダウンロード（3ページ）](assets/architecture.drawio?raw=true) · [アカウント構成PNG](assets/architecture.png) · [IaC 3方式の比較PNG](assets/architecture-iac.png)
 
 **[設計書を読む（構成図・比較表・承認と障害時の流れ）](docs/SPEC.md)**
 
@@ -77,7 +79,7 @@ aws-multi-account-cicd-lab/
 | `settings.local.json` の `artifact_encryption` | 仕組み |
 |---|---|
 | `aws-managed`（省略時） | AWS管理キー `aws/s3`。ToolsのCodeBuildが成果物を読み、対象環境のロールでCloudFormationにテンプレート本文を渡す。本文の上限は51,200バイト。 |
-| `customer-managed` | Toolsに基盤用とアプリ用のCMKを作成。各環境のアクションロールが成果物を読み、CodePipelineのCloudFormationアクションで配布する。 |
+| `customer-managed` | Toolsに基盤用とアプリ用のCMKを作成。DevではクロスアカウントのCloudFormationアクションを使う。StagingとProdは既定モードと共通のCodeBuildでChange Setを処理する。 |
 
 両方とも4アカウント構成、Dev・Stagingの自動検証、本番の手動承認を使います。設定は作成前に選びます。検証環境でモードを切り替えるときは、現在のモードでdestroyを完了してから再作成してください。[設計書](docs/SPEC.md#kmsの選択肢)
 
@@ -128,9 +130,11 @@ python3 -m pip install PyYAML==6.0.3  # 必要に応じてvenv内で実行
 bash tests/test_iac_parameters.sh
 ```
 
-同じコマンドをPull RequestのCIで実行します。Dev・Stagingの配布後テスト、本番承認の順序、成果物の受け渡しも検査します。Terraformでは、初回に基盤パイプラインだけを作る設定も検査します。CloudFormationではテンプレート内の参照や条件式をダミー入力で評価し、READMEのAWS CLI操作は実行しません。CDKではCloud Assemblyのアカウント・リージョンも確認します。Terraformでは隔離ディレクトリ内で全AWSプロバイダーをモックし、配布パイプラインとCloudFormationスタックに渡る値を検査します。これらは実環境の認証・権限・疎通を確認するテストではありません。
+同じコマンドをToolsのPR用CodeBuildで実行します。Dev・Stagingの配布後テスト、本番承認の順序、成果物の受け渡しも検査します。Terraformでは、初回に基盤パイプラインだけを作る設定も検査します。CloudFormationではテンプレート内の参照や条件式をダミー入力で評価し、READMEのAWS CLI操作は実行しません。CDKではCloud Assemblyのアカウント・リージョンも確認します。Terraformでは隔離ディレクトリ内で全AWSプロバイダーをモックし、配布パイプラインとCloudFormationスタックに渡る値を検査します。これらは実環境の認証・権限・疎通を確認するテストではありません。
 
 ## AWSでの実機検証
+
+以下はPR用CodeBuildとChange Setゲートを追加する前の実機結果です。現在の構成はローカルテストで検証しています。
 
 4アカウントの検証環境で、既定の `aws-managed`（カスタマーマネージドキーなし）を使いました。各方式で、基盤用とアプリ用の両方を実際のGitHub pushから起動しました。CDKはJavaScript版で実機検証し、その後TypeScriptへ移行してローカル合成・構造検証を行いました。
 
@@ -193,6 +197,25 @@ lab_check_accounts
 
 4件のOKを確認してから進みます。検証中は設定ファイルとTerraformのstateを保持してください。
 
+### PRテストとDev手動配布
+
+PR用CodeBuildは、3方式共通のCloudFormationテンプレートでToolsに追加します。GitHub接続は対象repoの読み取りとチェック結果の書き込みが可能なものを指定します。以下はアプリ用の例です。`infra` は基盤repo、`iac` はこのテンプレートrepoを指定します。
+
+```bash
+lab_aws tools cloudformation deploy --stack-name Delivery-PR-app \
+  --template-file cloudformation/pr-check.yaml --capabilities CAPABILITY_IAM \
+  --parameter-overrides Suite=app "Repository=$(jq -er .repositories.app "$CFG")" \
+    "ConnectionArn=$(jq -er .connection "$CFG")"
+```
+
+各repoの `main` ルールセットで、最初に表示されたCodeBuildのチェック `codebuild/delivery-pr-<suite>` を必須にします。GitHubはPRとチェック結果を管理し、テストコマンドはAWS上で実行します。
+
+Devへ手動配布するときは、DevのCloudShellで対象repoの作業ディレクトリを開き、配布スクリプトと設定ファイルへのパス、対象コミットの40桁SHAを渡します。実行者にはDevスタックの変更セット作成・実行と実行ロールを渡す権限が必要です。同じDevスタックをマージ後のパイプラインも使うため、手動更新が重ならないようにします。
+
+```bash
+bash /path/to/template/scripts/deploy-dev.sh app /path/to/settings.local.json COMMIT_SHA
+```
+
 ### 2A. CloudFormation
 
 Toolsの出力を各環境へ渡し、最後にToolsにパイプラインを作ります。初回は `infra` だけ実行します。
@@ -221,7 +244,8 @@ lab_cfn_deploy() (
   done
   lab_aws tools cloudformation deploy --stack-name "Delivery-$kind-Pipeline" \
     --template-file cloudformation/pipeline.yaml --no-fail-on-empty-changeset \
-    --parameter-overrides "${common[@]}" "KeyArn=$key" "RoleArn=$role" \
+    --parameter-overrides "Kind=$kind" "DevAccount=$(jq -r .dev "$CFG")" \
+      "ConnectionArn=$(jq -r .connection "$CFG")" "KeyArn=$key" "RoleArn=$role" \
       "ArtifactBucket=$bucket" "Repository=$(jq -r ".repositories.$kind" "$CFG")"
 )
 lab_cfn_deploy infra
@@ -283,7 +307,7 @@ CodePipelineはパイプライン作成時に初回実行を開始する場合�
 ### 3. 動作確認
 
 1. ToolsのCodePipelineで `delivery-infra` を開き、Source → Build → Dev → Staging の成功を確認。Dev・StagingではPublishの後にVerifyが走ります。
-2. ProdのApproveでコミットと検証結果を確認して承認。3環境で `delivery-infra` の出力に `DeliveryLogGroup` があることを確認します。
+2. ProdのPlanログとChange Set、コミット、Stagingのテスト結果を確認してApproveを承認。3環境で `delivery-infra` の出力に `DeliveryLogGroup` があることを確認します。
 3. 基盤完了後にアプリパイプラインを準備します。A・Bでは上記のapp用コマンドを実行し、Cではアプリパイプラインを有効にします。その後、`sample/app/` の中身をアプリrepoのmain直下へpushして起動を確認します。
 4. `delivery-app` のDevとStagingでLambdaの確認が成功し、Prodで停止することを確認。承認後にProdの関数が更新されます。却下の試験ではProdを更新せずに停止します。
 
@@ -297,6 +321,8 @@ done
 ## 後片付け（destroy）
 
 **この手順は検証データを削除します。** サンプル専用の環境だけが対象です。共有リソース、AWSアカウント、OUは対象外です。別セッションでは「1. 準備」の共通設定を再実行し、CDKではCDK_APPも再設定します。
+
+PR用スタックを作った場合は、PR用ビルドの完了を確認し、ToolsのCloudFormationで作成した `Delivery-PR-app`、`Delivery-PR-infra`、`Delivery-PR-iac` を削除します。PR用スタックは別管理です。
 
 ### 一括で片付ける場合（推奨）
 
@@ -325,7 +351,7 @@ python3 scripts/cleanup.py terraform
 
 ### 1. 手動の場合は更新を止め、削除対象を記録
 
-両repoへのpushを止め、Toolsで両パイプラインの実行中・待機中の処理がないことを確認します。承認待ちは却下し、進行中のCloudFormation更新は完了を待ちます。必要なログや成果物を事前に退避し、次の出力を安全な場所に控えます。
+両repoへのpushを止め、Toolsで両パイプラインの実行中・待機中の処理がないことを確認します。承認待ちは却下し、進行中のCloudFormation更新は完了を待ちます。必要なログや成果物を事前に退避し、次の出力を安全な場所に控えます。初回作成のChange Setが承認前に止まると、対象スタックが `REVIEW_IN_PROGRESS` になる場合があります。自動削除が所有リソースを照合できず停止したときは、Change Set名とアカウントを照合して手動手順で消します。
 
 ```bash
 lab_check_accounts

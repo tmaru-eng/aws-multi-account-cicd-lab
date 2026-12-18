@@ -120,6 +120,26 @@ resource "aws_codepipeline" "delivery" {
     content {
       name = title(stage.value)
       dynamic "action" {
+        for_each = stage.value == "dev" ? [] : [stage.value]
+        content {
+          name            = "Plan"
+          category        = "Build"
+          owner           = "AWS"
+          provider        = "CodeBuild"
+          version         = "1"
+          run_order       = 1
+          input_artifacts = ["Release"]
+          configuration = {
+            ProjectName = "delivery-${each.key}-publish"
+            EnvironmentVariables = jsonencode([
+              { name = "STAGE", value = action.value, type = "PLAINTEXT" },
+              { name = "OPERATION", value = "plan", type = "PLAINTEXT" },
+              { name = "EXECUTION_ID", value = "#{codepipeline.PipelineExecutionId}", type = "PLAINTEXT" },
+            ])
+          }
+        }
+      }
+      dynamic "action" {
         for_each = stage.value == "prod" ? [1] : []
         content {
           name          = "Approve"
@@ -127,27 +147,33 @@ resource "aws_codepipeline" "delivery" {
           owner         = "AWS"
           provider      = "Manual"
           version       = "1"
-          run_order     = 1
-          configuration = { CustomData = "Verify staging for #{Git.CommitId} before approving production." }
+          run_order     = 2
+          configuration = { CustomData = "Review staging and the Prod Plan logs for #{Git.CommitId}. Change set release-#{codepipeline.PipelineExecutionId}." }
         }
       }
       action {
         name            = "Publish"
-        category        = local.customer_managed ? "Deploy" : "Build"
+        category        = local.customer_managed && stage.value == "dev" ? "Deploy" : "Build"
         owner           = "AWS"
-        provider        = local.customer_managed ? "CloudFormation" : "CodeBuild"
+        provider        = local.customer_managed && stage.value == "dev" ? "CloudFormation" : "CodeBuild"
         version         = "1"
-        run_order       = stage.value == "prod" ? 2 : 1
+        run_order       = index(["dev", "staging", "prod"], stage.value) + 1
         input_artifacts = ["Release"]
-        role_arn        = local.customer_managed ? "arn:aws:iam::${local.accounts[stage.value]}:role/delivery-${each.key}-${stage.value}-${local.cfg.region}" : null
-        configuration = local.customer_managed ? {
+        role_arn        = local.customer_managed && stage.value == "dev" ? "arn:aws:iam::${local.accounts[stage.value]}:role/delivery-${each.key}-${stage.value}-${local.cfg.region}" : null
+        configuration = local.customer_managed && stage.value == "dev" ? {
           ActionMode   = "CREATE_UPDATE"
           StackName    = "delivery-${each.key}"
           TemplatePath = "Release::release.json"
           RoleArn      = "arn:aws:iam::${local.accounts[stage.value]}:role/delivery-${each.key}-cfn-${local.cfg.region}"
           } : {
-          ProjectName          = "delivery-${each.key}-publish"
-          EnvironmentVariables = jsonencode([{ name = "STAGE", value = stage.value, type = "PLAINTEXT" }])
+          ProjectName = "delivery-${each.key}-publish"
+          EnvironmentVariables = jsonencode(concat(
+            [{ name = "STAGE", value = stage.value, type = "PLAINTEXT" }],
+            stage.value == "dev" ? [] : [
+              { name = "OPERATION", value = "apply", type = "PLAINTEXT" },
+              { name = "EXECUTION_ID", value = "#{codepipeline.PipelineExecutionId}", type = "PLAINTEXT" },
+            ]
+          ))
         }
       }
       dynamic "action" {
@@ -158,7 +184,7 @@ resource "aws_codepipeline" "delivery" {
           owner           = "AWS"
           provider        = "CodeBuild"
           version         = "1"
-          run_order       = 2
+          run_order       = action.value == "dev" ? 2 : 3
           input_artifacts = ["Release"]
           configuration = {
             ProjectName          = "delivery-${each.key}-check"

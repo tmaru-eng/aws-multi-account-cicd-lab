@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <mxfile host="app.diagrams.net">
   <diagram id="managed" name="AWS管理キー / 検証用">
     <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1300" pageHeight="940" background="#FFFFFF">
@@ -125,7 +125,7 @@
         <mxCell id="stage-heading-staging" value="Staging" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=20;fontStyle=1;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="620" y="443" width="254" height="33" as="geometry" />
         </mxCell>
-        <mxCell id="stage-flow-staging" value="ToolsのCodeBuildで配布&lt;br&gt;ToolsのCodeBuildで配布後テスト" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
+        <mxCell id="stage-flow-staging" value="Change Setを検査・適用&lt;br&gt;ToolsのCodeBuildで配布後テスト" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="620" y="489" width="257" height="67" as="geometry" />
         </mxCell>
         <mxCell id="account-staging" value="" style="rounded=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#8EA5BD;strokeWidth=1.5;" vertex="1" parent="1">
@@ -167,7 +167,7 @@
         <mxCell id="stage-heading-prod" value="Prod" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=20;fontStyle=1;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="943" y="443" width="254" height="33" as="geometry" />
         </mxCell>
-        <mxCell id="stage-flow-prod" value="手動承認後に配布&lt;br&gt;ToolsのCodeBuildで配布" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
+        <mxCell id="stage-flow-prod" value="本番Change Setを作成&lt;br&gt;手動承認後に適用" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="943" y="489" width="257" height="67" as="geometry" />
         </mxCell>
         <mxCell id="account-prod" value="" style="rounded=1;arcSize=10;fillColor=#FFF6E5;strokeColor=#BC8F4E;strokeWidth=1.5;" vertex="1" parent="1">
@@ -340,7 +340,7 @@
         <mxCell id="stage-heading-staging" value="Staging" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=20;fontStyle=1;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="620" y="443" width="254" height="33" as="geometry" />
         </mxCell>
-        <mxCell id="stage-flow-staging" value="CloudFormationアクションで配布&lt;br&gt;ToolsのCodeBuildで配布後テスト" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
+        <mxCell id="stage-flow-staging" value="Change Setを検査・適用&lt;br&gt;ToolsのCodeBuildで配布後テスト" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="620" y="489" width="257" height="67" as="geometry" />
         </mxCell>
         <mxCell id="account-staging" value="" style="rounded=1;arcSize=10;fillColor=#FFFFFF;strokeColor=#8EA5BD;strokeWidth=1.5;" vertex="1" parent="1">
@@ -382,7 +382,7 @@
         <mxCell id="stage-heading-prod" value="Prod" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=20;fontStyle=1;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="943" y="443" width="254" height="33" as="geometry" />
         </mxCell>
-        <mxCell id="stage-flow-prod" value="手動承認後に配布&lt;br&gt;CloudFormationアクションで配布" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
+        <mxCell id="stage-flow-prod" value="本番Change Setを作成&lt;br&gt;手動承認後に適用" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#162D47;fontSize=15;fontStyle=0;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="943" y="489" width="257" height="67" as="geometry" />
         </mxCell>
         <mxCell id="account-prod" value="" style="rounded=1;arcSize=10;fillColor=#FFF6E5;strokeColor=#BC8F4E;strokeWidth=1.5;" vertex="1" parent="1">

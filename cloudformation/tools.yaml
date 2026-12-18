@@ -18,7 +18,6 @@ Parameters:
     AllowedValues: [aws-managed, customer-managed]
 Conditions:
   CustomerManaged: !Equals [!Ref ArtifactEncryption, customer-managed]
-  ManagedDeploy: !Not [!Condition CustomerManaged]
 Resources:
   Key:
     Condition: CustomerManaged
@@ -174,10 +173,7 @@ Resources:
                 - CustomerManaged
                 - Effect: Allow
                   Action: sts:AssumeRole
-                  Resource:
-                    - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
-                    - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
-                    - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+                  Resource: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
                 - !Ref AWS::NoValue
               - Effect: Allow
                 Action: [codeconnections:UseConnection, codestar-connections:UseConnection]
@@ -187,7 +183,7 @@ Resources:
                 Resource:
                   - !GetAtt Build.Arn
                   - !GetAtt Check.Arn
-                  - !If [ManagedDeploy, !GetAtt Publish.Arn, !Ref AWS::NoValue]
+                  - !GetAtt Publish.Arn
               - Effect: Allow
                 Action: [s3:GetBucketLocation, s3:GetBucketVersioning, s3:GetBucketAcl]
                 Resource: !GetAtt Artifacts.Arn
@@ -311,13 +307,11 @@ Resources:
                       check(os.environ['KIND'], os.environ['STAGE'], aws)
                   CHECK
   PublishLogs:
-    Condition: ManagedDeploy
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub '/aws/codebuild/delivery-${Kind}-publish'
       RetentionInDays: 7
   PublishRole:
-    Condition: ManagedDeploy
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub 'delivery-${Kind}-publish-${AWS::Region}'
@@ -357,7 +351,6 @@ Resources:
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt PublishLogs.Arn
   Publish:
-    Condition: ManagedDeploy
     Type: AWS::CodeBuild::Project
     DependsOn: PublishLogs
     Properties:
@@ -415,6 +408,65 @@ Resources:
                           waiter = 'stack_update_complete'
                       cfn.get_waiter(waiter).wait(StackName=result['StackId'])
 
+                  def no_changes(change):
+                      return change['Status'] == 'FAILED' and any(
+                          reason in change.get('StatusReason', '') for reason in (
+                              "didn't contain changes", 'No updates are to be performed'))
+
+                  def plan(cfn, stack, name, template, execution_role):
+                      try:
+                          status = cfn.describe_stacks(StackName=stack)['Stacks'][0]['StackStatus']
+                      except ClientError as error:
+                          if not validate(error.response, 'does not exist'):
+                              raise
+                          change_type = 'CREATE'
+                      else:
+                          change_type = 'CREATE' if status == 'REVIEW_IN_PROGRESS' else 'UPDATE'
+                      cfn.create_change_set(
+                          StackName=stack, ChangeSetName=name, ChangeSetType=change_type,
+                          ClientToken=name, TemplateBody=template, RoleARN=execution_role)
+                      import time
+                      for _ in range(120):
+                          change = cfn.describe_change_set(StackName=stack, ChangeSetName=name)
+                          if change['Status'] in ('CREATE_COMPLETE', 'FAILED'):
+                              break
+                          time.sleep(5)
+                      else:
+                          raise TimeoutError('Change set did not finish')
+                      if no_changes(change):
+                          print('No deployment changes')
+                          return
+                      if change['Status'] != 'CREATE_COMPLETE':
+                          raise RuntimeError(change.get('StatusReason', 'Change set failed'))
+                      for page in cfn.get_paginator('describe_change_set').paginate(
+                              StackName=stack, ChangeSetName=name):
+                          for entry in page.get('Changes', []):
+                              resource = entry['ResourceChange']
+                              print(resource['Action'], resource['LogicalResourceId'],
+                                    resource.get('Replacement', 'False'))
+                              if (resource['Action'] not in ('Add', 'Modify')
+                                      or resource.get('Replacement', 'False') != 'False'):
+                                  raise RuntimeError('Change set contains a removal or possible replacement')
+                      print('Approved for gate review:', change['ChangeSetId'])
+
+                  def apply_change_set(cfn, stack, name):
+                      change = cfn.describe_change_set(StackName=stack, ChangeSetName=name)
+                      if no_changes(change):
+                          print('No deployment changes')
+                          return
+                      if change['Status'] != 'CREATE_COMPLETE':
+                          raise RuntimeError('Change set is not ready')
+                      status = cfn.describe_stacks(StackName=change['StackId'])['Stacks'][0]['StackStatus']
+                      creating = status in ('REVIEW_IN_PROGRESS', 'CREATE_IN_PROGRESS', 'CREATE_COMPLETE')
+                      if change['ExecutionStatus'] == 'AVAILABLE':
+                          creating = status == 'REVIEW_IN_PROGRESS'
+                          cfn.execute_change_set(ChangeSetName=change['ChangeSetId'], StackName=stack,
+                                                 ClientRequestToken=name)
+                      elif change['ExecutionStatus'] not in ('EXECUTE_IN_PROGRESS', 'EXECUTE_COMPLETE'):
+                          raise RuntimeError('Change set can no longer be executed')
+                      waiter = 'stack_create_complete' if creating else 'stack_update_complete'
+                      cfn.get_waiter(waiter).wait(StackName=change['StackId'])
+
                   if __name__ == '__main__':
                       stage, kind = os.environ['STAGE'], os.environ['KIND']
                       if stage not in ('dev', 'staging', 'prod') or kind not in ('infra', 'app'):
@@ -433,7 +485,18 @@ Resources:
                           aws_access_key_id=creds['AccessKeyId'],
                           aws_secret_access_key=creds['SecretAccessKey'],
                           aws_session_token=creds['SessionToken'])
-                      publish(cfn, f'delivery-{kind}', template.decode('utf-8'), f'{iam}/delivery-{kind}-cfn-{region}')
+                      stack = f'delivery-{kind}'
+                      execution_role = f'{iam}/delivery-{kind}-cfn-{region}'
+                      if stage == 'dev':
+                          publish(cfn, stack, template.decode('utf-8'), execution_role)
+                      else:
+                          name = 'release-' + os.environ['EXECUTION_ID']
+                          if os.environ['OPERATION'] == 'plan':
+                              plan(cfn, stack, name, template.decode('utf-8'), execution_role)
+                          elif os.environ['OPERATION'] == 'apply':
+                              apply_change_set(cfn, stack, name)
+                          else:
+                              raise ValueError('Invalid deployment operation')
                   PUBLISH
   CleanupLogs:
     Type: AWS::Logs::LogGroup

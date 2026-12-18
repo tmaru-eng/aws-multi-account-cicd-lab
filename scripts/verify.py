@@ -29,25 +29,31 @@ def check(props, customer_managed):
     ]
     assert source[0]['Configuration']['BranchName'] == 'main'
     assert build[0]['OutputArtifacts'] == [{'Name': 'Release'}]
-    assert len(prod) == 2
-    for stage, (publish, test) in [('dev', dev), ('staging', staging)]:
-        assert publish['RunOrder'] == 1 and test['RunOrder'] == 2
-        assert test['ActionTypeId']['Category'] == 'Test'
-        assert test['ActionTypeId']['Provider'] == 'CodeBuild'
-        assert json.loads(test['Configuration']['EnvironmentVariables'])[0]['value'] == stage
-        assert test['InputArtifacts'] == [{'Name': 'Release'}]
-    assert prod[0]['ActionTypeId']['Provider'] == 'Manual'
-    assert prod[0]['RunOrder'] == 1 and prod[1]['RunOrder'] == 2
-    for stage, action in zip(('dev', 'staging', 'prod'), (dev[0], staging[0], prod[1])):
-        assert action['InputArtifacts'] == [{'Name': 'Release'}]
-        if customer_managed:
-            assert action['ActionTypeId']['Provider'] == 'CloudFormation'
-            assert action['Configuration']['TemplatePath'] == 'Release::release.json'
-            assert action['RoleArn'] != action['Configuration']['RoleArn']
-        else:
+    assert [(a['Name'], a['RunOrder']) for a in dev] == [('Publish', 1), ('Verify', 2)]
+    assert [(a['Name'], a['RunOrder']) for a in staging] == [('Plan', 1), ('Publish', 2), ('Verify', 3)]
+    assert [(a['Name'], a['RunOrder']) for a in prod] == [('Plan', 1), ('Approve', 2), ('Publish', 3)]
+    assert prod[1]['ActionTypeId']['Provider'] == 'Manual'
+    for stage, actions in [('dev', dev), ('staging', staging), ('prod', prod)]:
+        for action in actions:
+            name = action['Name']
+            if name == 'Approve':
+                continue
+            assert action['InputArtifacts'] == [{'Name': 'Release'}]
+            if customer_managed and stage == 'dev' and name == 'Publish':
+                assert action['ActionTypeId']['Provider'] == 'CloudFormation'
+                assert action['Configuration']['TemplatePath'] == 'Release::release.json'
+                assert action['RoleArn'] != action['Configuration']['RoleArn']
+                continue
             assert action['ActionTypeId']['Provider'] == 'CodeBuild'
             assert 'RoleArn' not in action
-            assert json.loads(action['Configuration']['EnvironmentVariables'])[0]['value'] == stage
+            env = {item['name']: item['value'] for item in
+                   json.loads(action['Configuration']['EnvironmentVariables'])}
+            assert env['STAGE'] == stage
+            if name == 'Verify':
+                assert action['ActionTypeId']['Category'] == 'Test'
+            elif stage != 'dev':
+                assert env['OPERATION'] == ('plan' if name == 'Plan' else 'apply')
+                assert env['EXECUTION_ID'] == '#{codepipeline.PipelineExecutionId}'
 
 
 def check_cleanup(items):

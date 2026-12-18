@@ -28,6 +28,8 @@ class InlinePublishTest(unittest.TestCase):
         with patch.dict(sys.modules, boto3=Mock(), **{"botocore.exceptions": Mock(ClientError=self.ClientError)}):
             exec(textwrap.dedent(body), module)
         self.publish = module["publish"]
+        self.plan = module["plan"]
+        self.apply_change_set = module["apply_change_set"]
         self.cfn = Mock()
         self.args = dict(StackName="delivery-app", TemplateBody="{}", RoleARN="execution")
 
@@ -60,6 +62,41 @@ class InlinePublishTest(unittest.TestCase):
         with self.assertRaises(self.ClientError):
             self.run_publish()
         self.cfn.create_stack.assert_not_called()
+
+    def test_plan_blocks_replacement_on_later_page(self):
+        self.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "UPDATE_COMPLETE"}]}
+        self.cfn.describe_change_set.return_value = {"Status": "CREATE_COMPLETE"}
+        self.cfn.get_paginator.return_value.paginate.return_value = [
+            {"Changes": [{"ResourceChange": {"Action": "Add", "LogicalResourceId": "First"}}]},
+            {"Changes": [{"ResourceChange": {
+                "Action": "Modify", "LogicalResourceId": "Second", "Replacement": "Conditional",
+            }}]},
+        ]
+        with patch("builtins.print"), self.assertRaisesRegex(RuntimeError, "possible replacement"):
+            self.plan(self.cfn, "delivery-app", "release-1", "{}", "execution")
+        self.cfn.execute_change_set.assert_not_called()
+
+    def test_apply_uses_existing_change_set_for_execution(self):
+        self.cfn.describe_change_set.return_value = {
+            "Status": "CREATE_COMPLETE", "ExecutionStatus": "AVAILABLE",
+            "ChangeSetId": "reviewed-change", "StackId": "target-stack",
+        }
+        self.cfn.describe_stacks.return_value = {"Stacks": [{"StackStatus": "REVIEW_IN_PROGRESS"}]}
+        self.apply_change_set(self.cfn, "delivery-app", "release-1")
+        self.cfn.describe_change_set.assert_called_once_with(
+            StackName="delivery-app", ChangeSetName="release-1")
+        self.cfn.execute_change_set.assert_called_once_with(
+            ChangeSetName="reviewed-change", StackName="delivery-app", ClientRequestToken="release-1")
+        self.cfn.create_change_set.assert_not_called()
+        self.cfn.get_waiter.assert_called_once_with("stack_create_complete")
+
+    def test_apply_skips_empty_change_set(self):
+        self.cfn.describe_change_set.return_value = {
+            "Status": "FAILED", "StatusReason": "The submitted information didn't contain changes.",
+        }
+        with patch("builtins.print"):
+            self.apply_change_set(self.cfn, "delivery-app", "release-1")
+        self.cfn.execute_change_set.assert_not_called()
 
 
 class CleanupTest(unittest.TestCase):

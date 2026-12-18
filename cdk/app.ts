@@ -76,24 +76,40 @@ function delivery(kind: string, repository: string) {
     target.addStackDependency(base);
     pipeline.addStackDependency(target);
     const actions: Action[] = [];
-    if (env === 'prod') actions.push(action('Approve', 'Approval', 'Manual',
-      { CustomData: 'Verify staging for #{Git.CommitId} before approving production.' }));
-    const publishOrder = actions.length + 1;
-    actions.push(customerManaged ? action('Publish', 'Deploy', 'CloudFormation',
-      { ActionMode: 'CREATE_UPDATE', StackName: `delivery-${kind}`,
-        TemplatePath: 'Release::release.json',
-        RoleArn: `arn:aws:iam::${account}:role/delivery-${kind}-cfn-${region}` },
-      { roleArn: `arn:aws:iam::${account}:role/delivery-${kind}-${env}-${region}`,
-        inputArtifacts: [{ name: 'Release' }], runOrder: publishOrder })
-      : action('Publish', 'Build', 'CodeBuild',
-        { ProjectName: `delivery-${kind}-publish`,
-          EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }]) },
-        { inputArtifacts: [{ name: 'Release' }], runOrder: publishOrder }));
+    const release = [{ name: 'Release' }];
+    const publishProject = `delivery-${kind}-publish`;
+    function changeSetAction(name: string, operation: 'plan' | 'apply', runOrder: number): Action {
+      return action(name, 'Build', 'CodeBuild', {
+        ProjectName: publishProject,
+        EnvironmentVariables: JSON.stringify([
+          { name: 'STAGE', value: env, type: 'PLAINTEXT' },
+          { name: 'OPERATION', value: operation, type: 'PLAINTEXT' },
+          { name: 'EXECUTION_ID', value: '#{codepipeline.PipelineExecutionId}', type: 'PLAINTEXT' },
+        ]),
+      }, { inputArtifacts: release, runOrder });
+    }
+    if (env === 'dev') {
+      actions.push(customerManaged ? action('Publish', 'Deploy', 'CloudFormation',
+        { ActionMode: 'CREATE_UPDATE', StackName: `delivery-${kind}`,
+          TemplatePath: 'Release::release.json',
+          RoleArn: `arn:aws:iam::${account}:role/delivery-${kind}-cfn-${region}` },
+        { roleArn: `arn:aws:iam::${account}:role/delivery-${kind}-dev-${region}`, inputArtifacts: release })
+        : action('Publish', 'Build', 'CodeBuild', {
+          ProjectName: publishProject,
+          EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }]),
+        }, { inputArtifacts: release }));
+    } else {
+      actions.push(changeSetAction('Plan', 'plan', 1));
+      if (env === 'prod') actions.push(action('Approve', 'Approval', 'Manual', {
+        CustomData: 'Review staging and the Prod Plan logs for #{Git.CommitId}. Change set release-#{codepipeline.PipelineExecutionId}.',
+      }, { runOrder: 2 }));
+      actions.push(changeSetAction('Publish', 'apply', env === 'prod' ? 3 : 2));
+    }
     if (env !== 'prod') {
       actions.push(action('Verify', 'Test', 'CodeBuild', {
         ProjectName: `delivery-${kind}-check`,
         EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }])
-      }, { inputArtifacts: [{ name: 'Release' }], runOrder: 2 }));
+      }, { inputArtifacts: [{ name: 'Release' }], runOrder: env === 'dev' ? 2 : 3 }));
     }
     stages.push({ name, actions });
   }

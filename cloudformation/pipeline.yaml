@@ -7,8 +7,6 @@ Parameters:
   KeyArn: {Type: String, Default: aws-managed}
   ArtifactBucket: {Type: String}
   DevAccount: {Type: String}
-  StagingAccount: {Type: String}
-  ProdAccount: {Type: String}
 Conditions:
   CustomerManaged: !Not [!Equals [!Ref KeyArn, aws-managed]]
 Resources:
@@ -72,27 +70,22 @@ Resources:
               InputArtifacts: [{Name: Release}]
         - Name: Staging
           Actions:
-            - !If
-                - CustomerManaged
-                - Name: Publish
-                  RunOrder: 1
-                  ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
-                  RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
-                  Configuration:
-                    ActionMode: CREATE_UPDATE
-                    StackName: !Sub 'delivery-${Kind}'
-                    TemplatePath: 'Release::release.json'
-                    RoleArn: !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
-                  InputArtifacts: [{Name: Release}]
-                - Name: Publish
-                  RunOrder: 1
-                  ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
-                  Configuration:
-                    ProjectName: !Sub 'delivery-${Kind}-publish'
-                    EnvironmentVariables: '[{"name":"STAGE","value":"staging","type":"PLAINTEXT"}]'
-                  InputArtifacts: [{Name: Release}]
-            - Name: Verify
+            - Name: Plan
+              RunOrder: 1
+              ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration:
+                ProjectName: !Sub 'delivery-${Kind}-publish'
+                EnvironmentVariables: '[{"name":"STAGE","value":"staging","type":"PLAINTEXT"},{"name":"OPERATION","value":"plan","type":"PLAINTEXT"},{"name":"EXECUTION_ID","value":"#{codepipeline.PipelineExecutionId}","type":"PLAINTEXT"}]'
+              InputArtifacts: [{Name: Release}]
+            - Name: Publish
               RunOrder: 2
+              ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration:
+                ProjectName: !Sub 'delivery-${Kind}-publish'
+                EnvironmentVariables: '[{"name":"STAGE","value":"staging","type":"PLAINTEXT"},{"name":"OPERATION","value":"apply","type":"PLAINTEXT"},{"name":"EXECUTION_ID","value":"#{codepipeline.PipelineExecutionId}","type":"PLAINTEXT"}]'
+              InputArtifacts: [{Name: Release}]
+            - Name: Verify
+              RunOrder: 3
               ActionTypeId: {Category: Test, Owner: AWS, Provider: CodeBuild, Version: '1'}
               Configuration:
                 ProjectName: !Sub 'delivery-${Kind}-check'
@@ -100,27 +93,22 @@ Resources:
               InputArtifacts: [{Name: Release}]
         - Name: Prod
           Actions:
-            - Name: Approve
+            - Name: Plan
               RunOrder: 1
+              ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration:
+                ProjectName: !Sub 'delivery-${Kind}-publish'
+                EnvironmentVariables: '[{"name":"STAGE","value":"prod","type":"PLAINTEXT"},{"name":"OPERATION","value":"plan","type":"PLAINTEXT"},{"name":"EXECUTION_ID","value":"#{codepipeline.PipelineExecutionId}","type":"PLAINTEXT"}]'
+              InputArtifacts: [{Name: Release}]
+            - Name: Approve
+              RunOrder: 2
               ActionTypeId: {Category: Approval, Owner: AWS, Provider: Manual, Version: '1'}
               Configuration:
-                CustomData: 'Verify staging for #{Git.CommitId} before approving production.'
-            - !If
-                - CustomerManaged
-                - Name: Publish
-                  RunOrder: 2
-                  ActionTypeId: {Category: Deploy, Owner: AWS, Provider: CloudFormation, Version: '1'}
-                  RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
-                  Configuration:
-                    ActionMode: CREATE_UPDATE
-                    StackName: !Sub 'delivery-${Kind}'
-                    TemplatePath: 'Release::release.json'
-                    RoleArn: !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-cfn-${AWS::Region}'
-                  InputArtifacts: [{Name: Release}]
-                - Name: Publish
-                  RunOrder: 2
-                  ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
-                  Configuration:
-                    ProjectName: !Sub 'delivery-${Kind}-publish'
-                    EnvironmentVariables: '[{"name":"STAGE","value":"prod","type":"PLAINTEXT"}]'
-                  InputArtifacts: [{Name: Release}]
+                CustomData: 'Review staging and the Prod Plan logs for #{Git.CommitId}. Change set release-#{codepipeline.PipelineExecutionId}.'
+            - Name: Publish
+              RunOrder: 3
+              ActionTypeId: {Category: Build, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration:
+                ProjectName: !Sub 'delivery-${Kind}-publish'
+                EnvironmentVariables: '[{"name":"STAGE","value":"prod","type":"PLAINTEXT"},{"name":"OPERATION","value":"apply","type":"PLAINTEXT"},{"name":"EXECUTION_ID","value":"#{codepipeline.PipelineExecutionId}","type":"PLAINTEXT"}]'
+              InputArtifacts: [{Name: Release}]

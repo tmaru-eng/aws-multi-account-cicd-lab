@@ -45,7 +45,7 @@
 
 **customer-managed** では [AWSのクロスアカウント手順](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)に従い、Toolsでカスタマー管理キーを使う。既存の2本は基盤とアプリを分離する設計判断。単にEncryptionKeyを消すだけではクロスアカウントの復号は成立しない。短期間だけなら、月額を30日で割った概算で2本・24時間の基本料は約0.07米ドル。他サービスの料金は別。
 
-**aws-managed** では [CodePipelineの標準暗号化](https://docs.aws.amazon.com/codepipeline/latest/userguide/S3-artifact-encryption.html)でAWS管理キーの `aws/s3` を使う。KMSの利用は続く。ToolsでReleaseを読み込んでから、専用の配布処理が環境ごとのロールを引き受けてCloudFormationの[TemplateBody](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_CreateStack.html)を渡す。本文は51,200バイトまで。現在のインラインLambdaのような小さな例向け。同一テンプレートの再配布は成功扱いとし、更新失敗はパイプラインに伝える。CloudFormationの完了を待って次へ進む。テスト用と配布用の権限は分離し、Prod用の配布処理は必ず承認後に開始する。
+**aws-managed** では [CodePipelineの標準暗号化](https://docs.aws.amazon.com/codepipeline/latest/userguide/S3-artifact-encryption.html)でAWS管理キーの `aws/s3` を使う。KMSの利用は続く。ToolsでReleaseを読み込んでから、専用の配布処理が環境ごとのロールを引き受けてCloudFormationの[TemplateBody](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_CreateStack.html)を渡す。本文は51,200バイトまで。現在のインラインLambdaのような小さな例向け。同一テンプレートの再配布は成功扱いとし、更新失敗はパイプラインに伝える。CloudFormationの完了を待って次へ進む。テスト用と配布用の権限は分離し、ProdのChange Setは承認前に作成し、承認後に適用する。
 
 **KMSを一切使いたくない場合**は、今回のローカルテストが最も簡単。AWSで同じCodePipelineの成果物経路を保ちつつKMSを完全に外す案は採用していない。[KMS料金](https://aws.amazon.com/kms/pricing/)ではAWS管理キーの保管料とAPIリクエスト料金を区別する。
 
@@ -79,7 +79,7 @@ flowchart TB
   AP -->|却下・期限切れ| X
 ```
 
-矢印は処理の順序を表す。承認を含むCodePipelineの制御はToolsで行う。各環境に置くのはデプロイ用ロールとワークロード。図の左右は独立した実行。Terraformの初回適用は `enable_app_pipeline=false` で基盤を先に配布し、本番で基盤が完了したあとに `true` でアプリ用を作る。
+この図はアカウントとパイプラインの関係を示す。PRテスト、Devの手動配布、StagingとProdの差分確認を含む実行順は[リリースフロー](DEPLOYMENT.md)を参照。Terraformの初回適用は `enable_app_pipeline=false` で基盤を先に配布し、本番で基盤が完了したあとに `true` でアプリ用を作る。
 
 ### アカウントの境界
 
@@ -118,11 +118,12 @@ Tools・Dev・Staging・Prodは個別のAWSアカウント。Lab OUは4アカウ
 | 1 Source | CodeConnectionsで対象repoのmainを取得 | ソースとコミットIDを取得できる |
 | 2 Build | ToolsのCodeBuildで単体テストを通してからJSONを読み、基盤のリソース種別またはPython構文を検査。Lambdaはコードをテンプレートに埋め込む | release.json が生成される |
 | 3 Dev | CloudFormationでスタックを作成または更新 | 更新後にToolsのVerifyが成功する |
-| 4 Staging | 同じRelease成果物を別アカウントへ適用 | 更新後にToolsのVerifyが成功する |
-| 5 Prod・順序1 | 人がコミットIDと検証結果を確認 | 承認される |
-| 6 Prod・順序2 | 承認された実行のReleaseを適用 | 本番スタックの更新が成功する |
+| 4 Staging | Change Setで差分をチェックし、同じReleaseを適用 | 変更が許可範囲内で、配布後のVerifyが成功する |
+| 5 Prod・順序1 | 本番のChange Setを作り、削除・置換の可能性を検査 | 差分チェック成功 |
+| 6 Prod・順序2 | 人がコミットID、Staging検証結果、本番差分を確認 | 手動承認 |
+| 7 Prod・順序3 | 承認された実行と同じChange Setを実行 | 本番スタックの更新が成功する |
 
-ビルド用とテスト用のCodeBuildを分離し、どちらにも本番へのロール引受権限を付けない。配布は `aws-managed` では専用CodeBuild、`customer-managed` ではCodePipelineのCloudFormationアクションが担当する。今回のLambdaは依存ライブラリなしの小さい例。依存が増えたらZIPのバージョンかコンテナのダイジェストを固定して配布する。
+ビルド用とテスト用のCodeBuildを分離し、どちらにも本番へのロール引受権限を付けない。Staging・ProdのChange Setは両モードで配布専用CodeBuildが扱う。Devの `customer-managed` ではCodePipelineのCloudFormationアクションを使用する。今回のLambdaは依存ライブラリなしの小さい例。依存が増えたらZIPのバージョンかコンテナのダイジェストを固定して配布する。
 
 ### テストの実行場所と停止条件
 
@@ -155,7 +156,7 @@ V2の[QUEUED](https://docs.aws.amazon.com/codepipeline/latest/userguide/concepts
 
 ## 5. 権限と初回の順序
 
-`aws-managed` ではToolsの配布専用CodeBuildロールが成果物を読み、対象環境の配布ロールを引き受ける。`customer-managed` ではToolsのパイプラインロールが対象環境のアクションロールを引き受け、そのロールが成果物の読取とKMS復号も行う。どちらのモードでも、CloudFormationは対象環境の実行ロールでリソースを更新する。実行ロールは基盤用ならログ、アプリ用ならLambdaと指定の実行ロールに限定する。Lambda実行ロールはログ出力用。基盤用とアプリ用でS3とロールを分ける。`customer-managed` ではKMSキーも系統ごとに作る。[クロスアカウント構成](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)と[CloudFormationアクション仕様](https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CloudFormation.html)を参照。
+`aws-managed` ではToolsの配布専用CodeBuildロールが成果物を読み、対象環境の配布ロールを引き受ける。`customer-managed` でもStaging・Prodは配布用CodeBuildを使う。DevのCloudFormationアクションでは、対象環境のアクションロールが成果物を読み取ってKMSで復号する。どちらのモードでも、CloudFormationは対象環境の実行ロールでリソースを更新する。実行ロールは基盤用ならログ、アプリ用ならLambdaと指定の実行ロールに限定する。Lambda実行ロールはログ出力用。基盤用とアプリ用でS3とロールを分ける。`customer-managed` ではKMSキーも系統ごとに作る。[クロスアカウント構成](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)と[CloudFormationアクション仕様](https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-CloudFormation.html)を参照。
 
 1. 4アカウント、同一リージョン、GitHub接続済みのCodeConnections、承認者を準備する。実際の設定値はリポジトリに置かない。
 2. 基盤パイプラインを先に作る。パイプライン作成時に初回実行が起こり得るため、アプリパイプラインは3環境の基盤が整ってから作る。Terraformの初回適用では `enable_app_pipeline=false` を指定する。
@@ -166,6 +167,6 @@ V2の[QUEUED](https://docs.aws.amazon.com/codepipeline/latest/userguide/concepts
 ## 6. 本番採用前の確認
 
 - これは見本。承認の対象は2本のパイプラインからの更新。管理者による直接更新や配布基盤の変更まで防ぐには、IAM・SCP・監査ログと緊急時の手順を別途設計する。
-- サンプルの応答確認を業務シナリオに拡張し、コミットID別の証跡と承認通知を残す。基盤変更ではChange Setの差分を承認前に見せる。
+- サンプルの応答確認を業務シナリオに拡張し、コミットID別の証跡と承認通知を残す。本番承認ではProd PlanのログとChange Setを参照する。
 - 更新失敗時はCloudFormationイベントとロールバック状態を確認。動作不良時は既知の正常版へ戻すPRを作り、再度承認を通す。即時切り戻しが必要ならLambdaのバージョンとエイリアスを導入する。
 - 本番採用前に、採用する暗号化モードでの権限、却下時の本番の状態、後続実行との順序を検証する。検証専用の自動削除設定を本番へ転用する前に、証跡・成果物・鍵の保管要件を決める。

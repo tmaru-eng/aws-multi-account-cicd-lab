@@ -106,13 +106,13 @@ class ParameterContract(unittest.TestCase):
                     break
             else:
                 self.fail(f"No Publish action in {title}")
-            if custom_key:
+            if custom_key and stage == "dev":
                 prefix = f"arn:aws:iam::{FIXTURE[stage]}:role/delivery-{kind}-"
                 self.assertEqual(actual["RoleArn"], f"{prefix}{stage}-{FIXTURE['region']}")
                 self.assertEqual(actual["Configuration"]["RoleArn"], f"{prefix}cfn-{FIXTURE['region']}")
             else:
                 environment = json.loads(actual["Configuration"]["EnvironmentVariables"])
-                self.assertEqual(environment, [{"name": "STAGE", "value": stage, "type": "PLAINTEXT"}])
+                self.assertEqual({item["name"]: item["value"] for item in environment}["STAGE"], stage)
 
     def assert_tools(self, template, resolve_value, kind, custom_key):
         bucket = resource(template, "AWS::S3::Bucket")
@@ -124,6 +124,19 @@ class ParameterContract(unittest.TestCase):
         })
         key = template["Resources"]["Key"]
         self.assertEqual(resolve_value({"Condition": key["Condition"]}), custom_key)
+
+    def test_pull_request_check_has_no_deploy_role(self):
+        template = resources(ROOT / "cloudformation/pr-check.yaml")
+        project = template["Project"]["Properties"]
+        filters, = project["Triggers"]["FilterGroups"]
+        self.assertEqual({item["Type"]: item["Pattern"] for item in filters}, {
+            "EVENT": "PULL_REQUEST_CREATED,PULL_REQUEST_UPDATED,PULL_REQUEST_REOPENED",
+            "BASE_REF": "^refs/heads/main$",
+        })
+        self.assertTrue(project["Source"]["ReportBuildStatus"])
+        statements = template["Role"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+        self.assertEqual({action.split(":")[0] for statement in statements for action in statement["Action"]},
+                         {"codeconnections", "logs"})
 
     def test_cloudformation_parameter_contract(self):
         pipeline, tools = (yaml.load(
@@ -141,7 +154,8 @@ class ParameterContract(unittest.TestCase):
                         "ProdAccount": FIXTURE["prod"],
                     }
                     key_arn = f"arn:aws:kms:{FIXTURE['region']}:{FIXTURE['tools']}:key/fictional-{kind}"
-                    parameters = {**common, "Repository": repo}
+                    parameters = {key: value for key, value in common.items() if key in pipeline["Parameters"]}
+                    parameters["Repository"] = repo
                     if custom_key:
                         parameters["KeyArn"] = key_arn
                     get = context(pipeline, FIXTURE["tools"], parameters)
