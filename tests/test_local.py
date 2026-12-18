@@ -168,7 +168,7 @@ class CleanupTest(unittest.TestCase):
 class PostDeploy(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, {"AWS_REGION": "ap-northeast-1",
-                         "DEV_ACCOUNT": "222222222222", "STAGING_ACCOUNT": "333333333333"}, clear=True)
+                         "DEV_ACCOUNT": "222222222222", "STAGING_ACCOUNT": "333333333333", "PROD_ACCOUNT": "444444444444"}, clear=True)
         env.start()
         self.addCleanup(env.stop)
         self.api = Mock()
@@ -215,9 +215,15 @@ class PostDeploy(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_check("app", "staging", {"StatusCode": 200}, {"statusCode": 200, "body": "wrong"})
 
-    def test_prod_refused_before_sts(self):
+    def test_prod_runs_read_only_smoke_check(self):
+        self.run_check("app", "prod", {"StatusCode": 200},
+                       {"statusCode": 200, "body": "Hello from Lambda"})
+        output = {"OutputKey": "LogGroup", "OutputValue": "/delivery/hello", "ExportName": "DeliveryLogGroup"}
+        self.run_check("infra", "prod", {"Stacks": [{"Outputs": [output]}]})
+
+    def test_unknown_stage_refused_before_sts(self):
         with self.assertRaises(ValueError):
-            check("app", "prod", self.api)
+            check("app", "other", self.api)
         self.api.assert_not_called()
 
 

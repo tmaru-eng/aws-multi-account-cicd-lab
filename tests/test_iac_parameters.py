@@ -93,6 +93,14 @@ class ParameterContract(unittest.TestCase):
         self.assertEqual(resolve_value(props["Name"]), f"delivery-{kind}")
         by_stage = {stage["Name"]: stage["Actions"] for stage in props["Stages"]}
         self.assertEqual(resolve_value(by_stage["Source"][0]["Configuration"]), self.expected_source(kind))
+        prod = {a["Name"]: a for a in map(resolve_value, by_stage["Prod"])}
+        self.assertEqual({name: action["RunOrder"] for name, action in prod.items()},
+                         {"Plan": 1, "Approve": 2, "Publish": 3, "Verify": 4})
+        verify = prod["Verify"]
+        self.assertEqual(verify["ActionTypeId"]["Category"], "Test")
+        self.assertEqual(verify["Configuration"]["ProjectName"], f"delivery-{kind}-check")
+        self.assertEqual(json.loads(verify["Configuration"]["EnvironmentVariables"]),
+                         [{"name": "STAGE", "value": "prod", "type": "PLAINTEXT"}])
         key = resolve_value(props["ArtifactStore"].get("EncryptionKey"))
         if custom_key:
             self.assertEqual(key["Type"], "KMS")
@@ -121,6 +129,7 @@ class ParameterContract(unittest.TestCase):
         check = template["Resources"]["Check"]["Properties"]["Environment"]["EnvironmentVariables"]
         self.assertEqual({v["Name"]: resolve_value(v["Value"]) for v in check}, {
             "KIND": kind, "DEV_ACCOUNT": FIXTURE["dev"], "STAGING_ACCOUNT": FIXTURE["staging"],
+            "PROD_ACCOUNT": FIXTURE["prod"],
         })
         key = template["Resources"]["Key"]
         self.assertEqual(resolve_value({"Condition": key["Condition"]}), custom_key)

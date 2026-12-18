@@ -224,6 +224,7 @@ Resources:
                 Resource:
                   - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-check-dev-${AWS::Region}'
                   - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-check-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-check-prod-${AWS::Region}'
               - Effect: Allow
                 Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/delivery-${Kind}-check:*'
@@ -257,6 +258,7 @@ Resources:
           - {Name: KIND, Value: !Ref Kind}
           - {Name: DEV_ACCOUNT, Value: !Ref DevAccount}
           - {Name: STAGING_ACCOUNT, Value: !Ref StagingAccount}
+          - {Name: PROD_ACCOUNT, Value: !Ref ProdAccount}
         Type: LINUX_CONTAINER
         ComputeType: BUILD_GENERAL1_SMALL
         Image: aws/codebuild/standard:7.0
@@ -276,7 +278,7 @@ Resources:
                           ['aws', *args, '--output', 'json'], env=env))
 
                   def check(kind, stage, api):
-                      if stage not in ('dev', 'staging') or kind not in ('app', 'infra'):
+                      if stage not in ('dev', 'staging', 'prod') or kind not in ('app', 'infra'):
                           raise ValueError('Invalid test target')
                       account = os.environ[stage.upper() + '_ACCOUNT']
                       role = f'arn:aws:iam::{account}:role/delivery-{kind}-check-{stage}-{os.environ["AWS_REGION"]}'

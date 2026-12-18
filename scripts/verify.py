@@ -31,7 +31,7 @@ def check(props, customer_managed):
     assert build[0]['OutputArtifacts'] == [{'Name': 'Release'}]
     assert [(a['Name'], a['RunOrder']) for a in dev] == [('Publish', 1), ('Verify', 2)]
     assert [(a['Name'], a['RunOrder']) for a in staging] == [('Plan', 1), ('Publish', 2), ('Verify', 3)]
-    assert [(a['Name'], a['RunOrder']) for a in prod] == [('Plan', 1), ('Approve', 2), ('Publish', 3)]
+    assert [(a['Name'], a['RunOrder']) for a in prod] == [('Plan', 1), ('Approve', 2), ('Publish', 3), ('Verify', 4)]
     assert prod[1]['ActionTypeId']['Provider'] == 'Manual'
     for stage, actions in [('dev', dev), ('staging', staging), ('prod', prod)]:
         for action in actions:

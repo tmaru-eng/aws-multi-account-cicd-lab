@@ -19,6 +19,7 @@
 | 3 | Staging | Stagingの現行スタックに対するChange Setを作る。削除や置換の可能性がある変更は停止する。通過したChange Setを適用し、配布後に実環境のテストを実行する |
 | 4 | Prod Plan | Stagingのテスト成功後、同じ成果物でProdの現行スタックに対するChange Setを作る。Stagingと同じ差分チェックを行う |
 | 5 | Prod Approve → Publish | 承認者は対象コミット、Stagingのテスト結果、Prod Planのログを確認する。承認後に、その実行の `release-<PipelineExecutionId>` を適用する |
+| 6 | Prod Verify | 配布が成功した後、対象Lambdaの同期呼び出しまたは基盤スタックのExportを確認する |
 
 変更がゼロの場合は適用をスキップし、後続のテストに進む。変更セットは環境ごとのCloudFormationスタックとの差分で、スタック外の変更や実リソースのドリフト検出は別途扱う。削除・置換が意図した変更なら、本番向けの移行手順を別途レビューする。
 
@@ -30,4 +31,4 @@ StagingとProdは両暗号化モードで、Toolsの配布専用CodeBuildがS3�
 
 Devの `customer-managed` ではCodePipelineのCloudFormationアクションが対象ロールを引き受けて配布する。既定の `aws-managed` ではToolsのCodeBuildからテンプレート本文を渡す。Staging・ProdのChange Setと既定のDev配布は、本文の上限51,200バイトを使う。
 
-テスト用のCodeBuildロールはDev・Stagingのテスト専用ロールを引き受ける。アプリは対象LambdaのInvoke、基盤は対象スタックの照会だけを許可する。Prodで承認する人には、対象承認アクションへの許可とテスト・差分の閲覧権限を付ける。
+テスト用のCodeBuildロールはDev・Staging・Prodのテスト専用ロールを引き受ける。アプリは対象LambdaのInvoke、基盤は対象スタックの照会だけを許可する。Prodで承認する人には、対象承認アクションへの許可とテスト・差分の閲覧権限を付ける。

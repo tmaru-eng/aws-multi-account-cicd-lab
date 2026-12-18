@@ -177,14 +177,14 @@ resource "aws_codepipeline" "delivery" {
         }
       }
       dynamic "action" {
-        for_each = stage.value == "prod" ? [] : [stage.value]
+        for_each = [stage.value]
         content {
           name            = "Verify"
           category        = "Test"
           owner           = "AWS"
           provider        = "CodeBuild"
           version         = "1"
-          run_order       = action.value == "dev" ? 2 : 3
+          run_order       = action.value == "dev" ? 2 : action.value == "staging" ? 3 : 4
           input_artifacts = ["Release"]
           configuration = {
             ProjectName          = "delivery-${each.key}-check"

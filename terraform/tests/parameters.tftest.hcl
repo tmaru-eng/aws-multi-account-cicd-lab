@@ -218,7 +218,7 @@ run "promotion_and_encryption" {
       [for stage in pipeline.stage : stage.name] == ["Source", "Build", "Dev", "Staging", "Prod"] &&
       tomap({ for action in pipeline.stage[2].action : action.name => tonumber(action.run_order) }) == tomap({ Publish = 1, Verify = 2 }) &&
       tomap({ for action in pipeline.stage[3].action : action.name => tonumber(action.run_order) }) == tomap({ Plan = 1, Publish = 2, Verify = 3 }) &&
-      tomap({ for action in pipeline.stage[4].action : action.name => tonumber(action.run_order) }) == tomap({ Plan = 1, Approve = 2, Publish = 3 }) &&
+      tomap({ for action in pipeline.stage[4].action : action.name => tonumber(action.run_order) }) == tomap({ Plan = 1, Approve = 2, Publish = 3, Verify = 4 }) &&
       one([for action in pipeline.stage[4].action : action.provider if action.name == "Approve"]) == "Manual" &&
       alltrue(flatten([
         for stage in slice(tolist(pipeline.stage), 2, 5) : [

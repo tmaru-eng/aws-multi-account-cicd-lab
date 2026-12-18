@@ -87,3 +87,7 @@ AWS管理キーを使うLabの既定は、Toolsが成果物を読み、対象ロ
 - [CloudFormationのChange Set適用と再作成](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-updating-stacks-changesets-execute.html)
 - [AWS CodePipelineのクロスアカウントアクション](https://docs.aws.amazon.com/codepipeline/latest/userguide/pipelines-create-cross-account.html)
 - [AWS SAMとCodeDeployによるLambdaの段階配布](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/automating-updates-to-serverless-apps.html)
+
+## テンプレートのリリース記録
+
+実AWSの受け入れ試験を通ったコミットにバージョンタグを付け、GitHub Releaseに検証した方式、実行記録、既知の制約を残す。アプリのリリース候補は各パイプラインのコミットSHA・実行ID・成果物で識別する。公開タグの発行は検証記録に基づいて行う。

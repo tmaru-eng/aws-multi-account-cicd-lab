@@ -13,7 +13,6 @@ Parameters:
 Conditions:
   CustomerManaged: !Not [!Equals [!Ref KeyArn, aws-managed]]
   IsApp: !Equals [!Ref Kind, app]
-  IsTestEnvironment: !Not [!Equals [!Ref Environment, prod]]
 Resources:
   Runtime:
     Condition: IsApp
@@ -113,7 +112,6 @@ Resources:
                 Condition:
                   StringEquals: {iam:PassedToService: cloudformation.amazonaws.com}
   CheckTarget:
-    Condition: IsTestEnvironment
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub 'delivery-${Kind}-check-${Environment}-${AWS::Region}'

@@ -31,4 +31,4 @@
 | R1・R7 | [Dev手動配布](../scripts/deploy-dev.sh)は共有スタックを更新。検証全体の[cleanup](../scripts/cleanup.py)は別用途 | Preview、専用起動口、定期掃除、共有Devの再整備、排他 |
 | R2 | [PR用CodeBuild](../cloudformation/pr-check.yaml)、[IaC buildspec](../buildspec.yml) | 外部PRを対象とするときの取得・実行・通知の隔離と実AWS確認 |
 | R3–R5 | [CloudFormation](../cloudformation/pipeline.yaml)・[CDK](../cdk/app.ts)・[Terraform](../terraform/main.tf)に順序、Staging/Prodの差分、承認 | 候補の証跡、承認後の鮮度判定、差分の再試行と片付け、権限の分離 |
-| R6・R8 | [Dev/Staging検証](../cloudformation/tools.yaml)、後続停止 | Prod疎通・監視、復旧の実行と検証 |
+| R6・R8 | [Dev/Staging/Prodの疎通検証](../cloudformation/tools.yaml)、後続停止 | 本番指標の監視、異常時の停止・復旧の実行と検証 |

@@ -112,3 +112,10 @@ Resources:
                 ProjectName: !Sub 'delivery-${Kind}-publish'
                 EnvironmentVariables: '[{"name":"STAGE","value":"prod","type":"PLAINTEXT"},{"name":"OPERATION","value":"apply","type":"PLAINTEXT"},{"name":"EXECUTION_ID","value":"#{codepipeline.PipelineExecutionId}","type":"PLAINTEXT"}]'
               InputArtifacts: [{Name: Release}]
+            - Name: Verify
+              RunOrder: 4
+              ActionTypeId: {Category: Test, Owner: AWS, Provider: CodeBuild, Version: '1'}
+              Configuration:
+                ProjectName: !Sub 'delivery-${Kind}-check'
+                EnvironmentVariables: '[{"name":"STAGE","value":"prod","type":"PLAINTEXT"}]'
+              InputArtifacts: [{Name: Release}]

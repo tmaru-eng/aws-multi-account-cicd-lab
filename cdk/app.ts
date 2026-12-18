@@ -105,12 +105,10 @@ function delivery(kind: string, repository: string) {
       }, { runOrder: 2 }));
       actions.push(changeSetAction('Publish', 'apply', env === 'prod' ? 3 : 2));
     }
-    if (env !== 'prod') {
-      actions.push(action('Verify', 'Test', 'CodeBuild', {
-        ProjectName: `delivery-${kind}-check`,
-        EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }])
-      }, { inputArtifacts: [{ name: 'Release' }], runOrder: env === 'dev' ? 2 : 3 }));
-    }
+    actions.push(action('Verify', 'Test', 'CodeBuild', {
+      ProjectName: `delivery-${kind}-check`,
+      EnvironmentVariables: JSON.stringify([{ name: 'STAGE', value: env, type: 'PLAINTEXT' }])
+    }, { inputArtifacts: [{ name: 'Release' }], runOrder: env === 'dev' ? 2 : env === 'staging' ? 3 : 4 }));
     stages.push({ name, actions });
   }
   new CfnPipeline(pipeline, 'Pipeline', {

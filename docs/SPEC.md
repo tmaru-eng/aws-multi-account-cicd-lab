@@ -134,7 +134,7 @@ Tools・Dev・Staging・Prodは個別のAWSアカウント。Lab OUは4アカウ
 | Build | Toolsの通常のCodeBuild | [アプリ](../sample/app/test_index.py)はハンドラーの戻り値、[基盤](../sample/infra/test_template.py)はログ名・保持期間・Exportをunittestで検査 | パッケージ作成前に終了 |
 | DevのPublish直後 | Toolsの専用CodeBuild → Dev | アプリは同期Invoke成功、FunctionErrorなし、戻り値200、本文あり。基盤はスタック出力のログ名とExportを照合 | Stagingへ進まない |
 | StagingのPublish直後 | Toolsの同じ専用CodeBuild → Staging | アプリはDevの条件に加えて本文が Hello from Lambda と一致。基盤はDevと同じ出力検査 | 本番承認に進まない |
-| Prod | 承認者 → ToolsのCodePipeline | 承認した実行だけ更新。テスト用ロールなし | 却下時は未更新 |
+| Prod | 承認者 → ToolsのCodePipeline、配布後はテスト用CodeBuild | 承認した候補を更新し、Prodのテスト専用ロールで疎通確認 | 却下時は未更新 |
 
 各環境の同じステージ内でPublishを順序1、Verifyを順序2にする。Toolsのテスト用プロジェクトは系統ごとに1つで、STAGEに応じて対象環境の専用ロールをSTSで引き受ける。AWS CLIはその一時認証情報で対象アカウントのLambdaまたはCloudFormation APIを呼ぶ。テスト実行場所はTools、関数が動くのは対象環境。Prodへの引受許可はない。[実装と権限の詳細](DEPLOYMENT.md#3-デプロイ後のテスト)
 
