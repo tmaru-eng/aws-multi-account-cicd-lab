@@ -179,6 +179,35 @@ IaCで管理するのはパイプラインと配布に使うリソースです�
 if [[ ! -e settings.local.json ]]; then cp example.json settings.local.json; fi
 ```
 
+#### AWS CLIのプロファイルを準備する
+
+4アカウントに直接アクセスできるプロファイルがあれば、以下の `delivery-tools`、`delivery-dev`、`delivery-staging`、`delivery-prod` に対応させます。AWS OrganizationsでLabを作成し、管理アカウントのSSOから各Labの既存ロールを引き受ける場合は、次の設定を使えます。ロール名はOrganizationsの作成時に選んだ名前に合わせます。
+
+```bash
+# 管理アカウント用の既存SSOプロファイルに置き換える
+SSO_PROFILE=admin-sso
+aws sso login --profile "$SSO_PROFILE"
+# 同じCLIに対してスマホで承認する場合は、上の代わりに次を実行
+# aws sso login --profile "$SSO_PROFILE" --use-device-code --no-browser
+
+# settings.local.json に実値を設定してから実行
+(
+  set -euo pipefail
+  region=$(jq -er .region settings.local.json)
+  identity=$(aws --profile "$SSO_PROFILE" sts get-caller-identity --query Arn --output text)
+  partition=$(cut -d: -f2 <<< "$identity")
+  for env in tools dev staging prod; do
+    account=$(jq -er --arg env "$env" '.[$env] | select(test("^[0-9]{12}$"))' settings.local.json)
+    profile="delivery-$env"
+    aws configure set role_arn "arn:$partition:iam::$account:role/OrganizationAccountAccessRole" --profile "$profile"
+    aws configure set source_profile "$SSO_PROFILE" --profile "$profile"
+    aws configure set region "$region" --profile "$profile"
+  done
+)
+```
+
+この操作はローカルのAWS CLI設定に書き込みます。同名のプロファイルを既に使用している場合は上書きを避け、設定を確認してください。実アカウントID、接続ARN、プロファイル設定をリポジトリにコミットしないでください。
+
 以下は削除時にも使う共通設定です。既存の同名リソースがある場合は作業を中止し、所有者を確認してください。
 
 ```bash
@@ -241,6 +270,8 @@ else
 fi
 ```
 
+`PENDING` の間は、CloudFormation方式では後述の `lab_cfn_deploy infra prerequisites` でToolsと対象環境のスタックまで作成できます。PR用CodeBuildとCodePipelineの作成は、GitHub Appの承認後に `AVAILABLE` を確認して再開します。途中で作ったスタックがある場合は、同じ設定で対象を確認し、CloudFormation方式の手順を再実行できます。CLIのSSOデバイス認証はAWS CLIへのサインインに使い、GitHub Appの接続承認はコンソールの接続画面で完了します。
+
 `AVAILABLE` を確認して各方式の構築へ進みます。接続はパイプラインとは別に管理されます。検証後に接続も削除する場合は、他のパイプラインが使っていないことを確認し、対象ARNを指定して `lab_aws tools codeconnections delete-connection --connection-arn "$connection_arn"` を実行します。GitHub Appのインストール設定は別途確認します。
 
 
@@ -271,8 +302,15 @@ Toolsの出力を各環境へ渡し、最後にToolsにパイプラインを作�
 lab_cfn_deploy() (
   set -eu
   kind=$1
+  mode=${2:-all}
   [[ "$kind" == infra || "$kind" == app ]] || exit 1
+  [[ "$mode" == all || "$mode" == prerequisites ]] || exit 1
   lab_check_accounts
+  if [[ "$mode" == all ]]; then
+    state=$(lab_aws tools codeconnections get-connection --connection-arn "$(jq -er .connection "$CFG")" \
+      --query 'Connection.ConnectionStatus' --output text)
+    [[ "$state" == AVAILABLE ]] || { echo "接続の承認が未完了です: $state" >&2; exit 1; }
+  fi
   common=("Kind=$kind" "DevAccount=$(jq -r .dev "$CFG")" "StagingAccount=$(jq -r .staging "$CFG")"
           "ProdAccount=$(jq -r .prod "$CFG")" "ConnectionArn=$(jq -r .connection "$CFG")")
   lab_aws tools cloudformation deploy --stack-name "Delivery-$kind-Tools" \
@@ -289,12 +327,16 @@ lab_cfn_deploy() (
       --parameter-overrides "Kind=$kind" "Environment=$env" "KeyArn=$key" \
         "ToolsAccount=$(jq -r .tools "$CFG")" --no-fail-on-empty-changeset
   done
+  [[ "$mode" == prerequisites ]] && exit 0
   lab_aws tools cloudformation deploy --stack-name "Delivery-$kind-Pipeline" \
     --template-file cloudformation/pipeline.yaml --no-fail-on-empty-changeset \
     --parameter-overrides "Kind=$kind" "DevAccount=$(jq -r .dev "$CFG")" \
       "ConnectionArn=$(jq -r .connection "$CFG")" "KeyArn=$key" "RoleArn=$role" \
       "ArtifactBucket=$bucket" "Repository=$(jq -r ".repositories.$kind" "$CFG")"
 )
+# 接続が PENDING の間に前提リソースだけ作成する場合
+# lab_cfn_deploy infra prerequisites
+# 接続が AVAILABLE になってから実行
 lab_cfn_deploy infra
 ```
 
