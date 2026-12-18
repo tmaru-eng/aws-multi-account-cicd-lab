@@ -21,6 +21,19 @@ GitHubのmainから1回だけビルドし、Dev・Stagingで自動検証した�
 
 [4アカウントの構成図（draw.io）](assets/architecture.drawio) ・ [KMSの選択肢とアカウント名](docs/SPEC.md#名前の付け方)
 
+## 設計資料
+
+| 資料 | 内容 |
+|---|---|
+| [要件定義](docs/REQUIREMENTS.md) | 操作、テストゲート、停止・復旧条件 |
+| [方式設計・構成図](docs/ARCHITECTURE.md) | 環境と役割の分離、配信経路、3つのIaC方式 |
+| [詳細設計](docs/DETAILED-DESIGN.md) | 入出力、IAMの境界、差分、再試行、現行コードとの対応 |
+| [運用設計](docs/OPERATIONS.md) | PR、Dev限定配布・掃除、本番承認、失敗対応 |
+| [テスト仕様](docs/TEST-SPEC.md) | 要件ごとの試験操作、合格条件、証跡 |
+| [現行構成・AWSアイコン付き構成図](docs/SPEC.md) / [現行の配布フロー](docs/DEPLOYMENT.md) | 現在のテンプレートで使える構成と操作 |
+
+要件定義からテスト仕様までの5文書は、今後の実装を含む設計案です。以下の構築・削除コマンドと実機検証の記録は、現行テンプレートに対応します。
+
 ## まずAWS利用料ゼロで試す
 
 このフォルダでPython 3.9以上を使う。AWS認証・ネットワーク・追加パッケージ不要。
