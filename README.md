@@ -171,7 +171,7 @@ IaCで管理するのはパイプラインと配布に使うリソースです�
 
 - Bash、AWS CLI v2、jqを用意し、以降はリポジトリのルートから同じBashセッションで実行します。各コマンドが失敗したらそこで止めてください。
 - GitHubに基盤用とアプリ用の2リポジトリを用意します。最初に `sample/infra/` の中身を基盤側のmain直下へ置きます。アプリ側の初回pushは基盤の本番承認が終わるまで待ちます。両方ともテストファイルを含めてください。
-- Toolsの同じリージョンでGitHub用CodeConnectionsを作成し、両リポジトリへのアクセスを許可してAVAILABLEを確認します。承認者にはToolsで対象の承認アクションへの `codepipeline:PutApprovalResult` と閲覧権限が必要です。
+- 本番承認者にはToolsで対象の承認アクションへの `codepipeline:PutApprovalResult` と閲覧権限が必要です。GitHub接続はアカウント確認後に作成します。
 - 管理用のAWS CLIプロファイルを4つ用意します。下の設定ファイルにはアカウントID、リージョン、接続ARN、各リポジトリの `owner/repo` を記入します。アクセスキーは書きません。
 
 ```bash
@@ -209,6 +209,40 @@ lab_check_accounts
 ```
 
 4件のOKを確認してから進みます。検証中は設定ファイルとTerraformのstateを保持してください。
+
+### GitHub接続の初期構築
+
+Toolsで利用する接続を確認します。既存の接続を使う場合は所有者、対象リポジトリ、リージョンを確認してARNを控えてください。接続がなければ以下で作成します。再実行すると別の接続が作られるため、先に一覧を確認します。
+
+```bash
+lab_aws tools codeconnections list-connections --provider-type-filter GitHub \
+  --query 'Connections[].{Name:ConnectionName,Status:ConnectionStatus,Arn:ConnectionArn}' \
+  --output table
+
+# 新規作成するときのみ実行し、表示されたARNを控える
+lab_aws tools codeconnections create-connection --provider-type GitHub \
+  --connection-name cicd-lab-github --query ConnectionArn --output text
+```
+
+CLIで作成した接続は `PENDING` です。Toolsアカウント・同じリージョンのAWSコンソールで **Developer Tools → 設定 → 接続** を開き、対象接続を選んで「保留中の接続を更新」します。GitHubにサインインしてGitHub Appのインストールまたは既存インストールを選択し、基盤用とアプリ用の2リポジトリにアクセスできるよう設定します。既存のインストールに他のリポジトリが許可されている場合は、その設定を変更する前に影響を確認してください。GitHubとの接続承認を完了します。画面の詳細は[AWS公式手順](https://docs.aws.amazon.com/dtconsole/latest/userguide/connections-create-github.html)を参照してください。
+
+`settings.local.json` の `connection` を控えたARNに設定し、Toolsのアカウントとリージョンに一致することを確認してから状態を照会します。
+
+```bash
+connection_arn=$(jq -er .connection "$CFG")
+lab_aws tools codeconnections get-connection --connection-arn "$connection_arn" \
+  --query 'Connection.{Name:ConnectionName,Status:ConnectionStatus,Arn:ConnectionArn}' --output table
+status=$(lab_aws tools codeconnections get-connection --connection-arn "$connection_arn" \
+  --query 'Connection.ConnectionStatus' --output text)
+if [[ "$status" == AVAILABLE ]]; then
+  echo "接続を利用できます"
+else
+  echo "接続の承認が未完了です: $status" >&2
+fi
+```
+
+`AVAILABLE` を確認して各方式の構築へ進みます。接続はパイプラインとは別に管理されます。検証後に接続も削除する場合は、他のパイプラインが使っていないことを確認し、対象ARNを指定して `lab_aws tools codeconnections delete-connection --connection-arn "$connection_arn"` を実行します。GitHub Appのインストール設定は別途確認します。
+
 
 ### PRテストとDev手動配布
 
