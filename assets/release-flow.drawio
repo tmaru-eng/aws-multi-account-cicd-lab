@@ -1,0 +1,122 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram id="release-flow" name="AWS CI/CD リリースフロー">
+    <mxGraphModel grid="1" page="1" pageWidth="1360" pageHeight="780" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="GitHub と AWS による開発・リリース" style="text;html=1;align=left;verticalAlign=middle;fontSize=30;fontStyle=1;fontColor=#15304B;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="25" width="1200" height="40" />
+        </mxCell>
+        <mxCell id="core" value="CloudFormation・CDK・Terraform 共通" style="text;html=1;align=left;verticalAlign=middle;fontSize=15;fontStyle=1;fontColor=#15304B;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="40" y="68" width="1200" height="40" />
+        </mxCell>
+        <mxCell id="band-dev" value="" style="rounded=1;arcSize=8;fillColor=#F3F7FC;strokeColor=#D3DFEB;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="36" y="130" width="1260" height="127" />
+        </mxCell>
+        <mxCell id="header-dev" value="開発 · Devアカウント" style="text;html=1;align=left;verticalAlign=middle;fontSize=18;fontStyle=1;fontColor=#15304B;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="55" y="133" width="900" height="40" />
+        </mxCell>
+        <mxCell id="band-pr" value="" style="rounded=1;arcSize=8;fillColor=#F3F7FC;strokeColor=#D3DFEB;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="36" y="280" width="1260" height="127" />
+        </mxCell>
+        <mxCell id="header-pr" value="マージ前 · Toolsアカウント" style="text;html=1;align=left;verticalAlign=middle;fontSize=18;fontStyle=1;fontColor=#15304B;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="55" y="283" width="900" height="40" />
+        </mxCell>
+        <mxCell id="band-release" value="" style="rounded=1;arcSize=8;fillColor=#F3F7FC;strokeColor=#D3DFEB;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="36" y="430" width="1260" height="276" />
+        </mxCell>
+        <mxCell id="header-release" value="マージ後 · ToolsのCodePipeline" style="text;html=1;align=left;verticalAlign=middle;fontSize=18;fontStyle=1;fontColor=#15304B;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="55" y="433" width="900" height="40" />
+        </mxCell>
+        <mxCell id="branch" value="作業ブランチ&lt;br&gt;コミットSHA" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="56" y="178" width="170" height="66" />
+        </mxCell>
+        <mxCell id="manual" value="AWS CloudShell&lt;br&gt;Devへ手動デプロイ" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="278" y="178" width="200" height="66" />
+        </mxCell>
+        <mxCell id="manual-test" value="手動で動作確認" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="530" y="178" width="170" height="66" />
+        </mxCell>
+        <mxCell id="m1" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="branch" target="manual">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="m2" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="manual" target="manual-test">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="pr-event" value="GitHub&lt;br&gt;PR作成・更新" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="56" y="328" width="170" height="66" />
+        </mxCell>
+        <mxCell id="pr-test" value="CodeBuild&lt;br&gt;単体・IaCテスト" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;spacingLeft=35;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="278" y="328" width="200" height="66" />
+        </mxCell>
+        <mxCell id="pr-icon" value="" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codebuild;fillColor=#C925D1;strokeColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="285" y="345" width="31" height="31" />
+        </mxCell>
+        <mxCell id="merge" value="必須チェック成功&lt;br&gt;mainへマージ" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="530" y="328" width="170" height="66" />
+        </mxCell>
+        <mxCell id="p1" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="pr-event" target="pr-test">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="p2" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="pr-test" target="merge">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="source" value="CodeConnections&lt;br&gt;mainの更新" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="56" y="484" width="170" height="66" />
+        </mxCell>
+        <mxCell id="build" value="CodeBuild&lt;br&gt;テスト・成果物作成" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;spacingLeft=35;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="278" y="484" width="200" height="66" />
+        </mxCell>
+        <mxCell id="build-icon" value="" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.codebuild;fillColor=#C925D1;strokeColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="285" y="501" width="31" height="31" />
+        </mxCell>
+        <mxCell id="dev-auto" value="Dev&lt;br&gt;配布・疎通確認" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="530" y="484" width="170" height="66" />
+        </mxCell>
+        <mxCell id="stage-plan" value="Staging&lt;br&gt;Change Set・差分判定" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="752" y="484" width="190" height="66" />
+        </mxCell>
+        <mxCell id="stage-test" value="Staging&lt;br&gt;配布・システムテスト" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;spacingLeft=35;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="994" y="484" width="250" height="66" />
+        </mxCell>
+        <mxCell id="stage-icon" value="" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#E7157B;strokeColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="1002" y="501" width="31" height="31" />
+        </mxCell>
+        <mxCell id="r0" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="source" target="build">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="r1" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="build" target="dev-auto">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="r2" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="dev-auto" target="stage-plan">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="r3" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="stage-plan" target="stage-test">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="prod-plan" value="Prod&lt;br&gt;Change Set作成" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="994" y="604" width="250" height="66" />
+        </mxCell>
+        <mxCell id="approval" value="手動承認&lt;br&gt;テスト結果と本番差分" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFF4D8;strokeColor=#6684A2;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="752" y="604" width="190" height="66" />
+        </mxCell>
+        <mxCell id="prod-deploy" value="Prod&lt;br&gt;承認したChange Setを実行" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fontSize=15;fontColor=#15304B;fillColor=#FFFFFF;strokeColor=#6684A2;spacingLeft=35;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="440" y="604" width="260" height="66" />
+        </mxCell>
+        <mxCell id="prod-icon" value="" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.cloudformation;fillColor=#E7157B;strokeColor=#FFFFFF;" vertex="1" parent="1">
+          <mxGeometry as="geometry" x="448" y="621" width="31" height="31" />
+        </mxCell>
+        <mxCell id="r4" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="stage-test" target="prod-plan">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="r5" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="prod-plan" target="approval">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+        <mxCell id="r6" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;endFill=1;strokeColor=#496B8C;strokeWidth=2;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" parent="1" source="approval" target="prod-deploy">
+          <mxGeometry as="geometry" relative="1" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

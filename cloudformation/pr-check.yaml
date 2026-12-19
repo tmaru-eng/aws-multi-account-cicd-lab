@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AWS-hosted GitHub pull request checks
+Parameters:
+  ConnectionArn:
+    Type: String
+  Repository:
+    Type: String
+    AllowedPattern: '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+'
+  AllowedActorIds:
+    Type: String
+    AllowedPattern: '[1-9][0-9]*(\|[1-9][0-9]*)*'
+    Description: Trusted GitHub user IDs separated by a vertical bar.
+  HeadRefPattern:
+    Type: String
+    Default: '^refs/heads/.+$'
+    Description: Regular expression for the source branch of the pull request.
+  Suite:
+    Type: String
+    AllowedValues: [app, infra, iac]
+Conditions:
+  IaC: !Equals [!Ref Suite, iac]
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/delivery-pr-${Suite}'
+      RetentionInDays: 7
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/delivery-pr-${Suite}'
+      Policies:
+        - PolicyName: PullRequestCheck
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [codeconnections:GetConnection, codeconnections:GetConnectionToken]
+                Resource: !Ref ConnectionArn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+  Project:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub 'delivery-pr-${Suite}'
+      ServiceRole: !GetAtt Role.Arn
+      TimeoutInMinutes: 10
+      Artifacts: {Type: NO_ARTIFACTS}
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:8.0
+      Source:
+        Type: GITHUB
+        Location: !Sub 'https://github.com/${Repository}.git'
+        Auth: {Type: CODECONNECTIONS, Resource: !Ref ConnectionArn}
+        ReportBuildStatus: true
+        BuildStatusConfig:
+          Context: !Sub 'codebuild/delivery-pr-${Suite}'
+        BuildSpec: !If
+          - IaC
+          - buildspec.yml
+          - |
+            version: 0.2
+            phases:
+              install:
+                runtime-versions:
+                  python: 3.13
+              build:
+                commands:
+                  - python3 -m unittest -v test_*.py
+      Triggers:
+        Webhook: true
+        FilterGroups:
+          - - Type: EVENT
+              Pattern: PULL_REQUEST_CREATED,PULL_REQUEST_UPDATED,PULL_REQUEST_REOPENED
+            - Type: BASE_REF
+              Pattern: '^refs/heads/main$'
+            - Type: HEAD_REF
+              Pattern: !Ref HeadRefPattern
+            - Type: ACTOR_ACCOUNT_ID
+              Pattern: !Sub '^(${AllowedActorIds})$'
+        PullRequestBuildPolicy:
+          RequiresCommentApproval: FORK_PULL_REQUESTS
+Outputs:
+  ProjectName: {Value: !Ref Project}

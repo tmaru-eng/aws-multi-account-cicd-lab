@@ -1,0 +1,606 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  Kind: {Type: String, AllowedValues: [infra, app]}
+  ConnectionArn:
+    Type: String
+  DevAccount:
+    Type: String
+    AllowedPattern: '[0-9]{12}'
+  StagingAccount:
+    Type: String
+    AllowedPattern: '[0-9]{12}'
+  ProdAccount:
+    Type: String
+    AllowedPattern: '[0-9]{12}'
+  ArtifactEncryption:
+    Type: String
+    Default: aws-managed
+    AllowedValues: [aws-managed, customer-managed]
+Conditions:
+  CustomerManaged: !Equals [!Ref ArtifactEncryption, customer-managed]
+Resources:
+  Key:
+    Condition: CustomerManaged
+    Type: AWS::KMS::Key
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      PendingWindowInDays: 7
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root'
+            Action: kms:*
+            Resource: '*'
+          - Effect: Allow
+            Principal:
+              AWS:
+                - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:root'
+                - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:root'
+                - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:root'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+            Action: [kms:Decrypt, kms:DescribeKey]
+            Resource: '*'
+  Artifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketName: !Sub 'delivery-${Kind}-artifacts-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !If [CustomerManaged, !GetAtt Key.Arn, !Ref AWS::NoValue]
+      VersioningConfiguration: {Status: Enabled}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  Readers:
+    Condition: CustomerManaged
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Artifacts
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: '*'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+            Action: [s3:GetObject, s3:GetObjectVersion]
+            Resource: !Sub '${Artifacts.Arn}/*'
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Compile
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/delivery-${Kind}-build:*'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:DescribeKey]
+                Resource: !If
+                  - CustomerManaged
+                  - !GetAtt Key.Arn
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition: !If
+                  - CustomerManaged
+                  - !Ref AWS::NoValue
+                  - StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
+  Build:
+    Type: AWS::CodeBuild::Project
+    DependsOn: BuildLogs
+    Properties:
+      Name: !Sub 'delivery-${Kind}-build'
+      ServiceRole: !GetAtt BuildRole.Arn
+      EncryptionKey: !If [CustomerManaged, !GetAtt Key.Arn, !Ref AWS::NoValue]
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        EnvironmentVariables:
+          - {Name: KIND, Value: !Ref Kind}
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  python3 -m unittest -v test_*.py || exit 1
+                  python3 - <<'BUILD'
+                  import json, os, pathlib
+                  template = json.loads(pathlib.Path('template.json').read_text())
+                  if os.environ['KIND'] == 'app':
+                      code = pathlib.Path('index.py').read_text()
+                      compile(code, 'index.py', 'exec')
+                      template['Resources']['Hello']['Properties']['Code']['ZipFile'] = code
+                  else:
+                      assert template['Resources']['Logs']['Type'] == 'AWS::Logs::LogGroup'
+                  pathlib.Path('release.json').write_text(json.dumps(template))
+                  BUILD
+          artifacts:
+            files: ['release.json']
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-pipeline-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codepipeline.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Deliver
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - !If
+                - CustomerManaged
+                - Effect: Allow
+                  Action: sts:AssumeRole
+                  Resource: !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                - !Ref AWS::NoValue
+              - Effect: Allow
+                Action: [codeconnections:UseConnection, codestar-connections:UseConnection]
+                Resource: !Ref ConnectionArn
+              - Effect: Allow
+                Action: [codebuild:StartBuild, codebuild:BatchGetBuilds]
+                Resource:
+                  - !GetAtt Build.Arn
+                  - !GetAtt Check.Arn
+                  - !GetAtt Publish.Arn
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketVersioning, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:Encrypt, kms:GenerateDataKey, kms:DescribeKey, kms:ReEncrypt*]
+                Resource: !If
+                  - CustomerManaged
+                  - !GetAtt Key.Arn
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition: !If
+                  - CustomerManaged
+                  - !Ref AWS::NoValue
+                  - StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
+  CheckRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-check-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/delivery-${Kind}-check'
+      Policies:
+        - PolicyName: Check
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-check-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-check-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-check-prod-${AWS::Region}'
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/delivery-${Kind}-check:*'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [kms:Decrypt, kms:DescribeKey]
+                Resource: !If
+                  - CustomerManaged
+                  - !GetAtt Key.Arn
+                  - !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition: !If
+                  - CustomerManaged
+                  - !Ref AWS::NoValue
+                  - StringEquals:
+                      kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
+  Check:
+    Type: AWS::CodeBuild::Project
+    DependsOn: CheckLogs
+    Properties:
+      Name: !Sub 'delivery-${Kind}-check'
+      ServiceRole: !GetAtt CheckRole.Arn
+      TimeoutInMinutes: 5
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        EnvironmentVariables:
+          - {Name: KIND, Value: !Ref Kind}
+          - {Name: DEV_ACCOUNT, Value: !Ref DevAccount}
+          - {Name: STAGING_ACCOUNT, Value: !Ref StagingAccount}
+          - {Name: PROD_ACCOUNT, Value: !Ref ProdAccount}
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  python3 -I - <<'CHECK'
+                  import json, os, pathlib, subprocess
+
+                  def aws(*args, env=None):
+                      return json.loads(subprocess.check_output(
+                          ['aws', *args, '--output', 'json'], env=env))
+
+                  def check(kind, stage, api):
+                      if stage not in ('dev', 'staging', 'prod') or kind not in ('app', 'infra'):
+                          raise ValueError('Invalid test target')
+                      account = os.environ[stage.upper() + '_ACCOUNT']
+                      role = f'arn:aws:iam::{account}:role/delivery-{kind}-check-{stage}-{os.environ["AWS_REGION"]}'
+                      creds = api('sts', 'assume-role', '--role-arn', role,
+                                  '--role-session-name', 'delivery-check')['Credentials']
+                      session = dict(os.environ, AWS_ACCESS_KEY_ID=creds['AccessKeyId'],
+                                     AWS_SECRET_ACCESS_KEY=creds['SecretAccessKey'],
+                                     AWS_SESSION_TOKEN=creds['SessionToken'])
+                      if kind == 'app':
+                          meta = api('lambda', 'invoke', '--function-name', 'delivery-hello',
+                                     '--invocation-type', 'RequestResponse', 'response.json', env=session)
+                          if meta['StatusCode'] != 200 or meta.get('FunctionError'):
+                              raise RuntimeError('Invocation failed')
+                          result = json.loads(pathlib.Path('response.json').read_text())
+                          if result.get('statusCode') != 200 or not result.get('body'):
+                              raise RuntimeError('Unexpected Lambda response')
+                          if stage == 'staging' and result['body'] != 'Hello from Lambda':
+                              raise RuntimeError('Staging response contract failed')
+                      else:
+                          stack = api('cloudformation', 'describe-stacks', '--stack-name',
+                                      'delivery-infra', env=session)['Stacks'][0]
+                          if not any(o['OutputKey'] == 'LogGroup' and o['OutputValue'] == '/delivery/hello'
+                                     and o.get('ExportName') == 'DeliveryLogGroup' for o in stack['Outputs']):
+                              raise RuntimeError('Missing log group export')
+                      print(kind, stage, 'OK')
+
+                  if __name__ == '__main__':
+                      check(os.environ['KIND'], os.environ['STAGE'], aws)
+                  CHECK
+  PublishLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/delivery-${Kind}-publish'
+      RetentionInDays: 7
+  PublishRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'delivery-${Kind}-publish-${AWS::Region}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:codebuild:${AWS::Region}:${AWS::AccountId}:project/delivery-${Kind}-publish'
+      Policies:
+        - PolicyName: Publish
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:iam::${DevAccount}:role/delivery-${Kind}-dev-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${StagingAccount}:role/delivery-${Kind}-staging-${AWS::Region}'
+                  - !Sub 'arn:${AWS::Partition}:iam::${ProdAccount}:role/delivery-${Kind}-prod-${AWS::Region}'
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetBucketAcl]
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub 'arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub 's3.${AWS::Region}.${AWS::URLSuffix}'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt PublishLogs.Arn
+  Publish:
+    Type: AWS::CodeBuild::Project
+    DependsOn: PublishLogs
+    Properties:
+      Name: !Sub 'delivery-${Kind}-publish'
+      ServiceRole: !GetAtt PublishRole.Arn
+      TimeoutInMinutes: 15
+      Artifacts: {Type: CODEPIPELINE}
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/standard:7.0
+        EnvironmentVariables:
+          - {Name: KIND, Value: !Ref Kind}
+          - {Name: DEV_ACCOUNT, Value: !Ref DevAccount}
+          - {Name: STAGING_ACCOUNT, Value: !Ref StagingAccount}
+          - {Name: PROD_ACCOUNT, Value: !Ref ProdAccount}
+          - Name: PARTITION
+            Value: !Ref AWS::Partition
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - |
+                  python3 -I - <<'PUBLISH'
+                  import os
+                  from pathlib import Path
+
+                  import boto3
+                  from botocore.exceptions import ClientError
+
+                  def validate(message, operation):
+                      return (message['Error']['Code'] == 'ValidationError'
+                              and operation in message['Error']['Message'])
+
+                  def publish(cfn, stack, template, execution_role):
+                      args = dict(StackName=stack, TemplateBody=template, RoleARN=execution_role)
+                      try:
+                          cfn.describe_stacks(StackName=stack)
+                      except ClientError as error:
+                          if not validate(error.response, 'does not exist'):
+                              raise
+                          result = cfn.create_stack(**args)
+                          waiter = 'stack_create_complete'
+                      else:
+                          try:
+                              result = cfn.update_stack(**args)
+                          except ClientError as error:
+                              if validate(error.response, 'No updates are to be performed'):
+                                  print('Stack already up to date')
+                                  return
+                              raise
+                          waiter = 'stack_update_complete'
+                      cfn.get_waiter(waiter).wait(StackName=result['StackId'])
+
+                  def no_changes(change):
+                      return change['Status'] == 'FAILED' and any(
+                          reason in change.get('StatusReason', '') for reason in (
+                              "didn't contain changes", 'No updates are to be performed'))
+
+                  def plan(cfn, stack, name, template, execution_role):
+                      try:
+                          status = cfn.describe_stacks(StackName=stack)['Stacks'][0]['StackStatus']
+                      except ClientError as error:
+                          if not validate(error.response, 'does not exist'):
+                              raise
+                          change_type = 'CREATE'
+                      else:
+                          change_type = 'CREATE' if status == 'REVIEW_IN_PROGRESS' else 'UPDATE'
+                      cfn.create_change_set(
+                          StackName=stack, ChangeSetName=name, ChangeSetType=change_type,
+                          ClientToken=name, TemplateBody=template, RoleARN=execution_role)
+                      import time
+                      for _ in range(120):
+                          change = cfn.describe_change_set(StackName=stack, ChangeSetName=name)
+                          if change['Status'] in ('CREATE_COMPLETE', 'FAILED'):
+                              break
+                          time.sleep(5)
+                      else:
+                          raise TimeoutError('Change set did not finish')
+                      if no_changes(change):
+                          print('No deployment changes')
+                          return
+                      if change['Status'] != 'CREATE_COMPLETE':
+                          raise RuntimeError(change.get('StatusReason', 'Change set failed'))
+                      for page in cfn.get_paginator('describe_change_set').paginate(
+                              StackName=stack, ChangeSetName=name):
+                          for entry in page.get('Changes', []):
+                              resource = entry['ResourceChange']
+                              print(resource['Action'], resource['LogicalResourceId'],
+                                    resource.get('Replacement', 'False'))
+                              if (resource['Action'] not in ('Add', 'Modify')
+                                      or resource.get('Replacement', 'False') != 'False'):
+                                  raise RuntimeError('Change set contains a removal or possible replacement')
+                      print('Approved for gate review:', change['ChangeSetId'])
+
+                  def apply_change_set(cfn, stack, name):
+                      change = cfn.describe_change_set(StackName=stack, ChangeSetName=name)
+                      if no_changes(change):
+                          print('No deployment changes')
+                          return
+                      if change['Status'] != 'CREATE_COMPLETE':
+                          raise RuntimeError('Change set is not ready')
+                      status = cfn.describe_stacks(StackName=change['StackId'])['Stacks'][0]['StackStatus']
+                      creating = status in ('REVIEW_IN_PROGRESS', 'CREATE_IN_PROGRESS', 'CREATE_COMPLETE')
+                      if change['ExecutionStatus'] == 'AVAILABLE':
+                          creating = status == 'REVIEW_IN_PROGRESS'
+                          cfn.execute_change_set(ChangeSetName=change['ChangeSetId'], StackName=stack,
+                                                 ClientRequestToken=name)
+                      elif change['ExecutionStatus'] not in ('EXECUTE_IN_PROGRESS', 'EXECUTE_COMPLETE'):
+                          raise RuntimeError('Change set can no longer be executed')
+                      waiter = 'stack_create_complete' if creating else 'stack_update_complete'
+                      cfn.get_waiter(waiter).wait(StackName=change['StackId'])
+
+                  if __name__ == '__main__':
+                      stage, kind = os.environ['STAGE'], os.environ['KIND']
+                      if stage not in ('dev', 'staging', 'prod') or kind not in ('infra', 'app'):
+                          raise ValueError('Invalid deployment target')
+                      template = Path('release.json').read_bytes()
+                      if len(template) > 51200:
+                          raise ValueError('Inline CloudFormation templates are limited to 51,200 bytes')
+                      region = os.environ['AWS_REGION']
+                      account = os.environ[stage.upper() + '_ACCOUNT']
+                      iam = f'arn:{os.environ["PARTITION"]}:iam::{account}:role'
+                      creds = boto3.client('sts').assume_role(
+                          RoleArn=f'{iam}/delivery-{kind}-{stage}-{region}',
+                          RoleSessionName='delivery-publish')['Credentials']
+                      cfn = boto3.client(
+                          'cloudformation', region_name=region,
+                          aws_access_key_id=creds['AccessKeyId'],
+                          aws_secret_access_key=creds['SecretAccessKey'],
+                          aws_session_token=creds['SessionToken'])
+                      stack = f'delivery-{kind}'
+                      execution_role = f'{iam}/delivery-{kind}-cfn-{region}'
+                      if stage == 'dev':
+                          publish(cfn, stack, template.decode('utf-8'), execution_role)
+                      else:
+                          name = 'release-' + os.environ['EXECUTION_ID']
+                          if os.environ['OPERATION'] == 'plan':
+                              plan(cfn, stack, name, template.decode('utf-8'), execution_role)
+                          elif os.environ['OPERATION'] == 'apply':
+                              apply_change_set(cfn, stack, name)
+                          else:
+                              raise ValueError('Invalid deployment operation')
+                  PUBLISH
+  CleanupLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/delivery-${Kind}-cleanup'
+      RetentionInDays: 7
+  CleanupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: EmptyLabArtifacts
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucketVersions
+                Resource: !GetAtt Artifacts.Arn
+              - Effect: Allow
+                Action: [s3:DeleteObject, s3:DeleteObjectVersion]
+                Resource: !Sub '${Artifacts.Arn}/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt CleanupLogs.Arn
+  CleanupFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub 'delivery-${Kind}-cleanup'
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 300
+      Role: !GetAtt CleanupRole.Arn
+      Environment:
+        Variables:
+          BUCKET: !Ref Artifacts
+          OWNER: !Ref AWS::AccountId
+          STACK: !Ref AWS::StackId
+      Code:
+        ZipFile: |
+          import os
+          import boto3
+          import cfnresponse
+
+          def empty(s3, bucket, owner, context):
+              target = dict(Bucket=bucket, ExpectedBucketOwner=owner)
+              # Re-read the first page after every batch, including delete markers.
+              while context.get_remaining_time_in_millis() > 30000:
+                  page = s3.list_object_versions(**target, MaxKeys=1000)
+                  batch = [dict(Key=item['Key'], VersionId=item['VersionId'])
+                           for group in ('Versions', 'DeleteMarkers')
+                           for item in page.get(group, [])]
+                  if not batch:
+                      return
+                  result = s3.delete_objects(**target, Delete=dict(Objects=batch, Quiet=True))
+                  if result.get('Errors'):
+                      raise RuntimeError('S3 returned partial deletion errors')
+              raise TimeoutError('Retry stack deletion to finish emptying the lab bucket')
+
+          def handler(event, context):
+              bucket = os.environ['BUCKET']
+              status = cfnresponse.SUCCESS
+              try:
+                  if (event['StackId'] != os.environ['STACK'] or
+                      event['ResourceProperties']['Bucket'] != bucket):
+                      raise ValueError('Unexpected cleanup target')
+                  if event['RequestType'] == 'Delete':
+                      if event['PhysicalResourceId'] != bucket:
+                          raise ValueError('Unexpected physical resource')
+                      s3 = boto3.client('s3')
+                      try:
+                          empty(s3, bucket, os.environ['OWNER'], context)
+                      except s3.exceptions.NoSuchBucket:
+                          pass
+              except Exception as error:
+                  print('Artifact cleanup failed:', type(error).__name__)
+                  status = cfnresponse.FAILED
+              cfnresponse.send(event, context, status, {}, bucket)
+  EmptyArtifacts:
+    Type: Custom::EmptyLabArtifacts
+    Properties:
+      ServiceToken: !GetAtt CleanupFunction.Arn
+      ServiceTimeout: 360
+      Bucket: !Ref Artifacts
+  BuildLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/delivery-${Kind}-build'
+      RetentionInDays: 7
+  CheckLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/codebuild/delivery-${Kind}-check'
+      RetentionInDays: 7
+Outputs:
+  KeyArn:
+    Value: !If [CustomerManaged, !GetAtt Key.Arn, aws-managed]
+  RoleArn:
+    Value: !GetAtt PipelineRole.Arn
+  ArtifactBucket:
+    Value: !Ref Artifacts

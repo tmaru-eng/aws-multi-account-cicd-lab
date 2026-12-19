@@ -1,0 +1,22 @@
+version: 0.2
+phases:
+  install:
+    runtime-versions:
+      nodejs: 24
+      python: 3.12
+    commands:
+      - |
+        set -eu
+        archive=terraform_1.11.4_linux_amd64.zip
+        curl -fsSLo "/tmp/$archive" "https://releases.hashicorp.com/terraform/1.11.4/$archive"
+        (cd /tmp && printf '%s  %s\n' 1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc "$archive" | sha256sum -c -)
+        unzip -o "/tmp/$archive" terraform -d /usr/local/bin
+      - python3 -m venv /tmp/pr-ci-venv
+      - /tmp/pr-ci-venv/bin/python -m pip install PyYAML==6.0.3
+      - npm ci --prefix cdk --no-audit --no-fund
+  build:
+    commands:
+      - . /tmp/pr-ci-venv/bin/activate
+      - npm run typecheck --prefix cdk
+      - python3 -B -m unittest tests.test_local tests.test_cleanup
+      - bash tests/test_iac_parameters.sh
